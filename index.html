@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Loopita — call &amp; response practice</title>
+<title>Loopita — a musical phrase trainer</title>
 <script>
   // apply the saved colours before anything is drawn
   (function(){ var r=document.documentElement, o={}; try{ o=JSON.parse(localStorage.getItem('loopita-look'))||{}; }catch(e){}
@@ -140,9 +140,12 @@
   .panel-foot{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin-top:12px; }
   .panel-foot .part-row{ margin-top:0; flex:1 1 300px; min-height:32px; }
   .tools{ display:flex; align-items:center; gap:6px; margin-left:auto; }
+  .tools{ flex-wrap:wrap; justify-content:flex-end; }
+  .tools #skipBtn{ padding:5px 12px; font-size:0.74rem; color:#141414; background:var(--gold); border-color:var(--gold); border-radius:6px; }
+  .tools #skipBtn:disabled{ background:transparent; color:var(--p-text); border-color:var(--p-dim); opacity:0.8; }
   .tools #saveBtn, .tools #viewBtn{ padding:5px 10px; font-size:0.74rem; font-weight:500; color:var(--p-ink); border-color:var(--p-dim); border-radius:6px; display:flex; align-items:center; gap:5px; }
   #saveBtn path{ fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; } #saveBtn[aria-pressed=true] path{ fill:var(--gold); stroke:var(--gold); }
-  .blind #viewBtn, .blind .phrase-label, .blind #nextKey{ display:none; }
+  .blind #viewBtn, .blind .phrase-label{ display:none; }
   #staffScroll{ max-height:360px; overflow-y:auto; overflow-x:hidden; }
   .staff-wrap .ink{ fill:var(--p-ink); } .staff-wrap .rest, .staff-wrap .clef{ fill:var(--p-text); }
   .beams .ink{ fill:var(--note); }
@@ -304,6 +307,7 @@
       <button type="button" class="part-on" id="partClear">Whole phrase</button>
     </div>
     <div class="tools">
+      <button type="button" id="skipBtn" class="hidden"></button>
       <button type="button" id="saveBtn" aria-pressed="false"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z"/></svg><span id="saveText">Save</span></button>
       <button type="button" id="viewBtn"></button>
     <button type="button" id="eyeBtn">
@@ -356,6 +360,7 @@
             <option value="sharps">Sharps</option>
             <option value="flats">Flats</option>
           </select>
+          <label class="toggle"><input type="checkbox" id="keySig" data-live checked> Key signature on the staff</label>
         </div>
         <div class="field"><div class="readout" id="rangeReadout"></div></div>
       </div>
@@ -653,8 +658,9 @@
         </div>
         <div id="moveOn">
           <div class="field">
-            <label for="moveEvery"><span>Change after</span> <span class="val" id="moveEveryVal"></span></label>
-            <input type="range" id="moveEvery" min="1" max="12" value="2" step="1">
+            <label for="moveEvery"><span id="moveEveryText">Change after</span> <span class="val" id="moveEveryVal"></span></label>
+            <input type="range" id="moveEvery" min="1" max="13" value="2" step="1">
+            <div class="hint" id="moveManual"></div>
           </div>
           <label class="toggle" id="randQualRow" style="margin:0 0 13px">
             <input type="checkbox" id="randQual">
@@ -758,7 +764,7 @@
         <h2>Practice</h2>
         <div class="field">
           <label class="toggle big">
-            <input type="checkbox" id="echo" checked>
+            <input type="checkbox" id="echo">
             Echo gap (leave space to play it back)
           </label>
         </div>
@@ -853,6 +859,14 @@
   const SCALES={};
   Object.values(SCALE_GROUPS).forEach(g=> Object.assign(SCALES,g));
   Object.values(SCALES).forEach(s=>{ if(!s.deg) s.deg = s.iv.length===7 ? [1,2,3,4,5,6,7] : s.iv.map(i=>DEG12[i]); });
+
+  // Key signature for each scale: half steps from its root up to the major key that shares the signature.
+  // Scales that belong to no key are left out and get none.
+  const PARENT={ 'Major':0,'Dorian':10,'Phrygian':8,'Lydian':7,'Mixolydian':5,'Natural Minor':3,'Locrian':1,
+    'Major Pentatonic':0,'Minor Pentatonic':3,'Blues':3,'Major Blues':0,'Hirajoshi':3,'In Sen':8,
+    'Harmonic Minor':3,'Melodic Minor':3,'Harmonic Major':0,'Lydian Dominant':5,'Lydian Augmented':7,'Mixolydian ♭6':5,'Phrygian Dominant':8,'Altered':1,'Hungarian Minor':3,'Double Harmonic':0,
+    'Bebop Dominant':5,'Bebop Major':0 };
+  const parentOf = name => name in PARENT ? PARENT[name] : null;
 
   // Chords: "half steps:degree". 9ths, 11ths and 13ths are stacked above the octave.
   const Q = (label, sfx, tones, group) => ({ label, sfx, group,
@@ -1467,7 +1481,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   const SAVED=[...document.querySelectorAll('.controls select, .controls input:not([type=radio]):not([type=file]):not(#savedName)')];
   function saveSettings(){
     try{
-      const o={ mode:mode(), feel:radio('feel'), blind, staffView };
+      const o={ mode:mode(), feel:radio('feel'), blind, staffView, v:2 };
       SAVED.forEach(e=> o[e.id]= e.type==='checkbox' ? e.checked : e.value);
       localStorage.setItem(STORE, JSON.stringify(o));
     }catch(e){}
@@ -1475,6 +1489,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   function loadSettings(){
     try{
       const o=JSON.parse(localStorage.getItem(STORE)); if(!o) return;
+      if(!(o.v>=2)) delete o.echo;                              // the echo gap is now off unless you turn it on
       if(o.genre) $('genre').value=o.genre; if(o.lickOver) $('lickOver').value=o.lickOver; if(o.lickShape) $('lickShape').value=o.lickShape;
       fillLicks();
       SAVED.forEach(e=>{
@@ -1492,6 +1507,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   //  Labels & visibility
   // =====================================================================
   const REP_INF=13;
+  const moveN = () => num('moveEvery')>=13 ? Infinity : num('moveEvery');      // all the way right = only when you ask
   const repsTotal = () => num('repetitions')>=REP_INF ? Infinity : num('repetitions');
   const chordByChord = () => mode()==='saved' ? !!(S.src && S.src.steps>1) : mode()==='arp' && val('arpSource')!=='single' && val('arpScope')==='each';
   const unit = n => chordByChord() ? (n===1?'pass through the chords':'passes through the chords') : (n===1?'rep':'reps');
@@ -1508,7 +1524,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     set('varietyVal', ['gentle','lively','restless'][num('variety')-1]);
     set('swingAmtVal', num('swingAmt')<=56?'light':num('swingAmt')<=63?'medium':num('swingAmt')<=68?'full':'hard');
     set('repVal', repsTotal()===Infinity ? '∞' : val('repetitions'));
-    set('moveEveryVal', num('moveEvery')+' '+unit(num('moveEvery')));
+    set('moveEveryVal', moveN()===Infinity ? 'Manual' : moveN()+' '+unit(moveN())); $('moveEveryText').textContent=moveN()===Infinity ? 'Change' : 'Change after';
     set('sVolVal', val('sVol')); set('backVolVal', val('backVol')); set('spiceVal', num('spice')===0?'none':num('spice')<=35?'a little':num('spice')<=70?'some':'plenty'); set('clickVolVal', val('clickVol')); set('sLowVal', val('sLow')); set('sBrightVal', val('sBright'));
     const inf=repsTotal()===Infinity;
     $('autoAdvance').disabled=inf; $('autoAdvanceRow').style.opacity=inf?0.5:1;
@@ -1824,7 +1840,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
         && (m<0.5 || Math.abs(x-midis[i+1])<=2));            // musical end: only if it resolves by step
       if(cands.length) midis[i]=pick(cands);
     }
-    return { steps:1, home:root, keyName:key=>rootText(key,spellScale(key,scale)), realize(key){
+    return { steps:1, home:root, parent:parentOf(name), keyName:key=>rootText(key,spellScale(key,scale)), realize(key){
       const f=shiftToFit(midis, key-root), sp=spellScale(key,scale), set=new Set(scale.iv.map(i=>pc(key+i)));
       const notes=f.midis.map((x,i)=>({ midi:x, dur:durs[i], rest:rests[i], sp, out:!set.has(pc(x)) }));
       if(pre) notes[0].pre=pre; notes[0].bk=[{ off:-pre, ch:tonicChord(key,scale) }];
@@ -1973,7 +1989,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     lastShape=best.line.map((x,j)=>j?x-best.line[j-1]:0).join();
     const midis=best.line, minor=mv==='m251'||mv==='min', spec=chords.filter(c=>c.at<endAt-1e-6).map(c=>c.spec+'@'+c.at).join(' ');
     const marks=ev.map((e,i)=>{ const c=e.final?last:chordAt(e.t+1e-6); return { c, deg:degOf(c,midis[i]), t:e.target, out:!c.scale.has(pc(midis[i])) }; });
-    return { steps:1, home:root, keyName:key=>KEY_SHORT[key]+(minor?' minor':''), realize(key){
+    return { steps:1, home:root, parent:minor?3:0, keyName:key=>KEY_SHORT[key]+(minor?' minor':''), realize(key){
       const f=shiftToFit(midis,key-root), H=harmonyFrom(spec,key), by=c=>H[chords.indexOf(c)];
       const sps=H.map((h,i)=>{ const iv=[...chords[i].scale].map(p=>pc(p-root-chords[i].rel)).sort((a,b)=>a-b), l=LETTERS.indexOf(h.ch.sp.root[0]); return spell(h.ch.root,iv,iv.length===7?[1,2,3,4,5,6,7]:iv.map(x=>DEG12[x]),false,0,l); });
       const notes=f.midis.map((x,i)=>({ midi:x, dur:ev[i].dur, rest:ev[i].rest, sp:sps[chords.indexOf(marks[i].c)], out:marks[i].out, flat:marks[i].out ? f.midis[i+1]<x : undefined, tgt:marks[i].t }));
@@ -2005,7 +2021,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     const rests=l.rest.slice(); if(!on('sustain') && spaced) rests[rests.length-1]=Math.max(quiet,end-usual);   // rests belong to the lick, so its length never changes
     const minor=/(^| )i(7|m|9|@)[^ ]*$/.test(l.h) || (!l.n.some(o=>pc(o)===4) && l.n.some(o=>pc(o)===3) && !/(^| )I[^ViI ]*@[\d.]+$/.test(l.h));
     const spFor=key=> spell(key, minor?[0,2,3,5,7,8,10,1,6,9,11]:[0,2,4,5,7,9,11,3,10,8,1,6], minor?[1,2,3,4,5,6,7,2,5,6,7]:[1,2,3,4,5,6,7,3,7,6,2,5], true, 7);
-    return { steps:1, home:root, keyName:key=>rootText(key,spFor(key)), realize(key){
+    return { steps:1, home:root, parent:minor?3:0, keyName:key=>rootText(key,spFor(key)), realize(key){
       const f=shiftToFit(midis, key-root), sp=spFor(key);
       const notes=f.midis.map((x,i)=>({ midi:x, dur:durs[i], rest:rests[i], sp }));
       if(l.pre) notes[0].pre=l.pre; const H=harmonyFrom(l.h,key); attachHarmony(notes,H);
@@ -2037,7 +2053,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     const {lo,hi}=range(), name=scaleName('runScale'), scale=SCALES[name], id=val('runPattern'), dir=val('direction');
     const span=num('runSpan'), chrom=name==='Chromatic', seed=Math.floor(Math.random()*1e9), whole=wholeChromatic();
     if(hi-lo<4) return { error:'RANGE TOO NARROW — WIDEN IT' };
-    return { steps:1, home:whole?0:num('root'), keyName:key=>rootText(key,spellScale(key,scale,chrom||scale.iv.length!==7)), realize(key){
+    return { steps:1, home:whole?0:num('root'), parent:whole?null:parentOf(name), keyName:key=>rootText(key,spellScale(key,scale,chrom||scale.iv.length!==7)), realize(key){
       const set=new Set(scale.iv.map(i=>pc(key+i))), sp=spellScale(key,scale,chrom||scale.iv.length!==7), rng=seeded(seed);
       let a=lo, b=hi, note='';
       if(span>0){
@@ -2216,7 +2232,12 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
       title=key=> p.absolute ? '' : 'in '+KEY_SHORT[key];
     }
     const steps = src!=='single' && val('arpScope')==='each' ? list(home).length : 1;
-    return { steps, home, chordsAt:key=>list(key), realize(key,step){
+    // a single chord takes the key it is at home in; a progression takes its key only if most of its notes belong there
+    const parent = src==='diatonic' ? parentOf(scaleName('diaScale')) : src==='single' ? null : (()=>{
+      const ch=list(home), all=ch.flatMap(c=>c.tones.map(t=>pc(c.root+t.iv-home))), share=iv=> all.filter(x=>iv.includes(x)).length/all.length;
+      const M=share([0,2,4,5,7,9,11]), m=share([0,2,3,5,7,8,10,11]); return Math.max(M,m)<0.8 ? null : M>=m ? 0 : 3; })();
+    const chordParent=q=>{ const t=q.tones.map(x=>x.iv); return t.includes(4)&&t.includes(7) ? (t.includes(10)?5:0) : t.includes(3)&&t.includes(7) ? 3 : null; };
+    return { steps, home, get parent(){ return src==='single' ? chordParent(QUAL[S.qual||val('quality')]) : parent; }, chordsAt:key=>list(key), realize(key,step){
       const chords=list(key), mid=(lo+hi)/2, target=mid+dirHint*Math.min(6,(hi-lo)/5), parts=[]; let prev=null;
       const rng={ save:seed };
       for(let i=0;i<chords.length;i++){
@@ -2254,7 +2275,9 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   }
   let currentHome=0;
   const curKey = () => pc((S.src.home||0)+S.off);
-  function realize(){ currentPhrase = S.src.error ? { notes:[], error:S.src.error } : S.src.realize(curKey(), S.step); remember(); }
+  function realize(){ currentPhrase = S.src.error ? { notes:[], error:S.src.error } : S.src.realize(curKey(), S.step); stampKey(currentPhrase); remember(); }
+  // note the major key whose signature this phrase uses
+  function stampKey(p){ const o=S.src.parent, k=o===null||o===undefined ? null : pc(curKey()+o); [p.notes,p.loop].forEach(a=>{ if(a) a.sigKey=k; }); }
 
   // key movement -------------------------------------------------------
   const moving = () => val('moveBy')!=='off' && !wholeChromatic();
@@ -2307,7 +2330,8 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     }
     $('moveReadout').innerHTML=html;
     const tot=repsTotal();
-    if(tot!==Infinity && !on('autoAdvance') && num('moveEvery')>=tot) warn='Practice stops after '+tot+' '+unit(tot)+', before the first change. Raise Repetitions or lower this.';
+    if(tot!==Infinity && !on('autoAdvance') && moveN()!==Infinity && moveN()>=tot) warn='Practice stops after '+tot+' '+unit(tot)+', before the first change. Raise Repetitions or lower this.';
+    show('moveManual',moveN()===Infinity); $('moveManual').textContent='Press “Next key” in the practice window, or N on the keyboard.'+(tot!==Infinity && on('autoAdvance') ? ' A new phrase still comes after '+tot+' '+unit(tot)+'; set Repetitions to ∞ to take one phrase through the keys.' : tot!==Infinity ? ' Practice still stops after '+tot+' '+unit(tot)+'; set Repetitions to ∞ to keep going.' : '');
     $('moveWarn').textContent=warn; show('moveWarn',!!warn);
   }
 
@@ -2326,7 +2350,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     let moved=false;
     if(moving() && !sel){
       if(!S.mover){ S.mover=makeMover(S.src.home||0); S.next=S.mover(S.off); }
-      if(S.roundsSinceMove>=num('moveEvery')){
+      if(S.roundsSinceMove>=moveN()){
         S.off=S.next; S.next=S.mover(S.off); S.roundsSinceMove=0; moved=true;
         if(randomQual()) S.qual=pick(Object.keys(QUAL).filter(q=> q!==(S.qual||val('quality'))));
       }
@@ -2360,7 +2384,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   function freezePhrase(p){ return { label:p.label||'', desc:p.desc||'', arp:p.arp?1:0, tonic:p.tonic===null||p.tonic===undefined?0:1, n:freezeNotes(p.notes), l:p.loop&&p.loop!==p.notes?freezeNotes(p.loop):0 }; }
   function freeze(src, key, now){
     const steps=[]; for(let i=0;i<src.steps;i++){ const p=src.steps>1?src.realize(key,i):now; if(!playable(p)) return null; steps.push(freezePhrase(p)); }
-    return { v:1, home:key, steps };
+    const o=src.parent; return { v:1, home:key, k:o===undefined?null:o, steps };
   }
   function thawNotes(a, home, key){
     const d=pc(key-home), dl=d ? (letterOf(key)-letterOf(home)+7)%7 : 0, f=shiftToFit(a.map(x=>x.m),d);
@@ -2373,7 +2397,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     });
   }
   function frozenSource(data, name){
-    return { steps:data.steps.length, home:data.home, frozen:data, realize(key,step){
+    return { steps:data.steps.length, home:data.home, parent:data.k===undefined?null:data.k, frozen:data, realize(key,step){
       const s=data.steps[step]||data.steps[0], notes=thawNotes(s.n,data.home,key), moved=key!==data.home;
       return { notes, loop:s.l?thawNotes(s.l,data.home,key):notes, arp:!!s.arp, tonic:s.tonic?key:null, label:(name||s.label)+(moved?' · now in '+KEY_SHORT[key]:''), desc:moved&&/^Ringed/.test(s.desc)?'Ringed notes are the targets.':s.desc };
     } };
@@ -2401,11 +2425,29 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     if(isPlaying) restartLoop(); else { updateMoveReadout(); render(); }
     syncHistory();
   }
+  // ---------- jump to the next key now ----------
+  function skipKey(){
+    if(!isPlaying || !moving()) return;
+    // in the last moments of a repetition the change may already be lined up: then just start it now
+    const linedUp = shownRep && shownRep.phrase!==currentPhrase && shownRep.snap.off!==S.off && shownRep.snap.src===S.src;
+    if(!linedUp){
+      if(!S.mover || S.next===null){ S.mover=makeMover(S.src.home||0); S.next=S.mover(S.off); }
+      S.off=S.next; S.next=S.mover(S.off); if(randomQual()) S.qual=pick(Object.keys(QUAL).filter(q=> q!==(S.qual||val('quality'))));
+      if(!sel) S.step=0; realize();
+    }
+    restartLoop(); syncSkip();
+  }
+  function syncSkip(){
+    const b=$('skipBtn'), m=moving(); show('skipBtn',m); if(!m) return;
+    b.disabled=!isPlaying; b.title=isPlaying ? 'Start the next key now (N)' : 'Available while practice is running';
+    const one=mode()==='arp' && val('arpSource')==='single'; b.textContent=(one?'Next chord':'Next key')+(isPlaying && !blind && S.next!==null && !parseMovesError() ? ': '+keyText(S.next) : '');
+  }
+  const parseMovesError = () => val('moveBy')==='custom' && parseMoves().error;
   function newPhrase(){
     reroll=true; if(!isPlaying){ refresh(); return; }
-    const keep=S.src; sel=null; newSource(); S.off=0; S.qual=null; realize();
+    const keep=S.src; sel=null; newSource(); realize();                                        // stays in the key you are in
     if(!playable(currentPhrase)){ S.src=keep; realize(); return; }
-    S.mover=moving()?makeMover(S.src.home):null; S.next=S.mover?S.mover(0):null; rampReset(); restartLoop();
+    if(moving() && !S.mover){ S.mover=makeMover(S.src.home); S.next=S.mover(S.off); } rampReset(); restartLoop(); syncSkip();
   }
   function syncHistory(){ $('backBtn').disabled=hp<=0; $('fwdBtn').disabled=hp>=hist.length-1; syncSave(); }
 
@@ -2416,7 +2458,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     const chord=c=> Array.isArray(c) && N(c[0],0,11) && str(c[1],20) && Array.isArray(c[2]) && c[2].length<=8 && c[2].every(t=>Array.isArray(t)&&N(t[0],0,30)&&N(t[1],1,13)) && N(c[3],0,6);
     const note=x=> x && N(x.m,0,127) && x.m%1===0 && N(x.d,0.01,64) && Array.isArray(x.s) && N(x.s[0],0,6) && N(x.s[1],-1,1) && (x.r===undefined||(N(x.r,0,64)&&x.r<x.d)) && (x.p===undefined||N(x.p,0,64)) && (!x.c||chord(x.c)) && (!x.b||(Array.isArray(x.b)&&x.b.every(b=>Array.isArray(b)&&N(b[0],-64,64)&&chord(b[1]))));
     const step=s=> s && str(s.label,200) && str(s.desc,600) && Array.isArray(s.n) && s.n.length>1 && s.n.length<=600 && s.n.every(note) && (!s.l || (Array.isArray(s.l)&&s.l.length>1&&s.l.length<=600&&s.l.every(note)));
-    return (Array.isArray(list)?list:[]).filter(x=> x && str(x.name,120) && x.data && N(x.data.home,0,11) && x.data.home%1===0 && Array.isArray(x.data.steps) && x.data.steps.length>=1 && x.data.steps.length<=40 && x.data.steps.every(step))
+    return (Array.isArray(list)?list:[]).filter(x=> x && str(x.name,120) && x.data && N(x.data.home,0,11) && x.data.home%1===0 && (x.data.k===undefined||x.data.k===null||(N(x.data.k,0,11)&&x.data.k%1===0)) && Array.isArray(x.data.steps) && x.data.steps.length>=1 && x.data.steps.length<=40 && x.data.steps.every(step))
       .map(x=>({ id:/^p[a-z0-9]{4,12}$/.test(x.id)&&!saved.some(s=>s.id===x.id) ? x.id : 'p'+Math.random().toString(36).slice(2,10), name:x.name, data:x.data, sig:sigOf(x.data) }));
   }
   function storeSaved(){ try{ localStorage.setItem(SAVES,JSON.stringify(saved.map(x=>({ id:x.id, name:x.name, data:x.data })))); storageOk=true; }catch(e){ storageOk=false; } }
@@ -2477,7 +2519,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   let shownRep=null;
   function drawPartRow(n){
     const p=partOf(n), ok=n>2;
-    $('partText').textContent = p ? 'Looping notes '+(p.a+1)+'–'+(p.b+1)+' of '+n+(moving()?' · key changes on hold':'') : ok ? 'Drag across the notes to loop just that part.' : '';
+    $('partText').textContent = p ? 'Looping notes '+(p.a+1)+'–'+(p.b+1)+' of '+n+(moving()?' · automatic key changes on hold':'') : ok ? 'Drag across the notes to loop just that part.' : '';
     show('partMake', !p && ok); document.querySelectorAll('.part-on').forEach(b=> b.classList.toggle('hidden',!p));
     if(p){ $('partPrev').disabled=p.a===0; $('partNext').disabled=p.b===n-1; $('partLess').disabled=p.b-p.a<2; $('partMore').disabled=p.b-p.a>=n-1; }
   }
@@ -2540,9 +2582,19 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     return (id==='custom'||id==='piano'||id==='horn') && mean<57 ? 'F' : 'G';
   }
   const CLEF_MID={ G:34, G8:27, F:22, C:28 }, CLEF_LINE={ G:-2, G8:-2, F:2, C:0 };   // letter-step on the middle line; line the clef sits on
+  // sharps (+) or flats (−) in the signature: of the enharmonic choices, the one that suits these note names
+  function signatureFor(notes){
+    const k=notes.sigKey; if(!on('keySig') || k===null || k===undefined) return 0;
+    const base=[0,-5,2,-3,4,-1,6,1,-4,3,-2,5][k], names=notes.map(n=>nameOf(n)), sel=val('spelling');
+    const miss=s=>{ const a=sigAcc(s); return names.filter(x=> (/[♭♯]/.exec(x)||[''])[0]!==(a[LETTERS.indexOf(x[0])]||'')).length; };
+    const best=[base,base-12,base+12].filter(s=>Math.abs(s)<=7).sort((a,b)=> miss(a)-miss(b) || Math.abs(a)-Math.abs(b))[0];
+    return (sel==='sharps'&&best<0) || (sel==='flats'&&best>0) ? 0 : best;
+  }
+  const SHARP_ORDER=[3,0,4,1,5,2,6], SHARP_POS=[4,1,5,2,-1,3,0], FLAT_POS=[0,3,-1,2,-2,1,-3];     // letters F C G D A E B; places on a treble staff
+  function sigAcc(s){ const o={}; for(let i=0;i<Math.abs(s);i++) o[s>0?SHARP_ORDER[i]:SHARP_ORDER[6-i]]=s>0?'♯':'♭'; return o; }
   let sheet=null;                                               // what is drawn now, so playback only recolours it
   function drawNotation(notes, cur){
-    const W=Math.max(280,svg.clientWidth||800), swung=swingUnit(notes.map(n=>({pre:n.pre,dur:n.dur})),0)>0, key=W+'|'+val('spelling')+'|'+instrument().id+'|'+swung;
+    const W=Math.max(280,svg.clientWidth||800), swung=swingUnit(notes.map(n=>({pre:n.pre,dur:n.dur})),0)>0, key=W+'|'+val('spelling')+'|'+instrument().id+'|'+swung+'|'+on('keySig');
     if(!sheet || sheet.notes!==notes || sheet.key!==key || !svg.firstChild){ svg.innerHTML=''; buildSheet(notes,W,swung); if(sheet) sheet.key=key; }
     if(!sheet) return;
     geom=sheet.geom;
@@ -2562,7 +2614,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   }
   function buildSheet(notes, W, swung){
     sheet=null; geom=null; if(!notes.length){ svg.style.height='150px'; return; }
-    const items=notate(notes), sp=SPACE, half=sp/2, LEFT=38, RIGHT=8;
+    const items=notate(notes), sp=SPACE, half=sp/2, sig=signatureFor(notes), inKey=sigAcc(sig), LEFT=38+(sig?Math.abs(sig)*(sig>0?9:8)+12:0), RIGHT=8;
     // spelling, and which notes need an accidental (reset at each bar line)
     const seen={}; let bar=-1;
     items.forEach(e=>{
@@ -2570,7 +2622,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
       if(e.rest) return;
       const m=/^([A-G])([♭♯]?)(-?\d+)$/.exec(nameOf(notes[e.i])), step=+m[3]*7+LETTERS.indexOf(m[1]); e.step=step;
       if(e.tieIn) return;                                        // a tied note keeps its accidental
-      if((seen[step]||'')!==m[2]){ e.acc=m[2]==='♭'?'fl':m[2]==='♯'?'sh':'na'; e.min+=10; seen[step]=m[2]; }
+      if((seen[step]!==undefined ? seen[step] : inKey[step%7]||'')!==m[2]){ e.acc=m[2]==='♭'?'fl':m[2]==='♯'?'sh':'na'; e.min+=10; seen[step]=m[2]; }
     });
     // break into lines, at a bar line if possible, else between beats
     const room=W-LEFT-RIGHT, lines=[]; let start=0;
@@ -2592,6 +2644,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
       const endX=Math.min(W-RIGHT,x+2), lastLine=li===lines.length-1;
       for(let k=-2;k<=2;k++) mk(sys,'line',{ x1:4, x2:endX, y1:k*sp, y2:k*sp, class:'staff-line' });
       gl(sys,clef,8,-CLEF_LINE[clef]*sp/1*0.5,'ink clef');
+      for(let i=0;i<Math.abs(sig);i++){ const q=(sig>0?SHARP_POS:FLAT_POS)[i]-(clef==='F'?2:clef==='C'?1:0); gl(sys,sig>0?'sh':'fl',37+i*(sig>0?9:8),Y(q),'ink sig'); }
       if(li===0 && swung) mk(sys,'text',{ x:6, y:-4.2*sp, class:'swing-mark' },'Swing');
       L.forEach((e,k)=>{ if(e.bar && k>0) mk(sys,'line',{ x1:e.x0+3, x2:e.x0+3, y1:-2*sp, y2:2*sp, class:'bar-line' }); });
       if(lastLine){ mk(sys,'line',{ x1:endX-6, x2:endX-6, y1:-2*sp, y2:2*sp, class:'bar-line' }); mk(sys,'line',{ x1:endX-1.5, x2:endX-1.5, y1:-2*sp, y2:2*sp, class:'bar-line thick' }); }
@@ -2763,6 +2816,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   }
   function showPhraseInfo(p, next){ $('phraseLabel').textContent=p.label||''; $('lickDesc').textContent=p.desc||''; $('nextKey').textContent=next||''; }
   function render(){
+    syncSkip();
     const notes=displayNotes(currentPhrase);
     drawStaff(notes,-1); drawNameRow(notes,-1); updateReadout(); showPhraseInfo(currentPhrase);
     if(!isPlaying){
@@ -2794,12 +2848,26 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   }
   const volGain = () => Math.pow(num('sVol')/100,1.6)*1.0;
   const wetGain = () => Math.pow(num('sSpace')/100,1.3)*1.0;
+  // Phones: play like a music app, so an iPhone's silent switch doesn't mute the page.
+  // Newer iOS lets a page ask for this; older versions need a silent sound playing alongside.
+  let hush=null;
+  function claimPlayback(){
+    try{ if(navigator.audioSession){ navigator.audioSession.type='playback'; return; } }catch(e){}
+    const ios=/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1); if(!ios) return;
+    if(!hush){
+      const n=4000, b=new Uint8Array(44+n), d=new DataView(b.buffer), put=(o,s)=>{ for(let i=0;i<s.length;i++) b[o+i]=s.charCodeAt(i); };
+      put(0,'RIFF'); d.setUint32(4,36+n,true); put(8,'WAVEfmt '); d.setUint32(16,16,true); d.setUint16(20,1,true); d.setUint16(22,1,true); d.setUint32(24,8000,true); d.setUint32(28,8000,true); d.setUint16(32,1,true); d.setUint16(34,8,true); put(36,'data'); d.setUint32(40,n,true); b.fill(128,44);
+      hush=document.createElement('audio'); hush.loop=true; hush.setAttribute('playsinline',''); hush.src=URL.createObjectURL(new Blob([b],{ type:'audio/wav' }));
+    }
+    const p=hush.play(); if(p && p.catch) p.catch(()=>{});
+  }
   function ensureCtx(){
+    claimPlayback();
     if(!audioCtx){
       audioCtx=new (window.AudioContext||window.webkitAudioContext)();
       const g=buildGraph(audioCtx); input=g.input; wet=g.wet; master=g.master; applyMix();
     }
-    if(audioCtx.state==='suspended') audioCtx.resume();
+    if(audioCtx.state!=='running') audioCtx.resume();                // also after a phone call interrupts
     return audioCtx;
   }
   function applyMix(){ if(!master) return; const t=audioCtx.currentTime; master.gain.setTargetAtTime(volGain(),t,0.02); wet.gain.setTargetAtTime(wetGain(),t,0.05); }
@@ -2898,7 +2966,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     queue.sort((x,y)=> x.t-y.t);
     beatPos=Math.round(endPos*48)/48;                              // keeps triplets and sixteenths exactly on the grid
     let next='';
-    if(moving() && !sel && S.next!==null && S.src.steps-1===S.step && S.chordRep+1>=(S.src.steps>1?num('perChord'):1) && S.roundsSinceMove+1>=num('moveEvery') && !(S.k+1>=repsTotal() && !on('autoAdvance'))) next='Next: '+keyText(S.next);
+    if(moving() && !sel && S.next!==null && S.src.steps-1===S.step && S.chordRep+1>=(S.src.steps>1?num('perChord'):1) && S.roundsSinceMove+1>=moveN() && !(S.k+1>=repsTotal() && !on('autoAdvance'))) next='Key change coming up';
     reps.push({ snap:Object.assign({},S), start, notes, first, offs, playDur, echo, k:S.k, phrase:ph, next, tempo:on('ramp')&&rampTop()>num('bpm') ? curBpm() : 0 }); if(reps.length>30) reps.shift();
     lastEnd=start+total;
   }
@@ -2929,7 +2997,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
         staffWrap.classList.toggle('playing', inPlay&&rep.echo); staffWrap.classList.toggle('looping', !rep.echo); staffWrap.classList.toggle('listening', !inPlay);
         const st = !rep.echo ? ['loop','<b>LOOPING</b> — PLAY ALONG'] : inPlay ? ['','<b>PLAYING</b> — LISTEN CLOSELY'] : ['listen','<b>YOUR TURN</b> — ECHO IT BACK'];
         if(statusText.innerHTML!==st[1]){ statusText.className='status-text '+st[0]; statusText.innerHTML=st[1]; }
-        const cur=idx<0?-1:rep.first+idx; drawStaff(rep.notes,cur); drawNameRow(rep.notes,cur); drawRepDots(rep.k,rep.tempo); showPhraseInfo(rep.phrase,rep.next);
+        const cur=idx<0?-1:rep.first+idx; drawStaff(rep.notes,cur); drawNameRow(rep.notes,cur); drawRepDots(rep.k,rep.tempo); showPhraseInfo(rep.phrase,rep.next); syncSkip();
       }
     }
     rafId=requestAnimationFrame(tick);
@@ -2941,7 +3009,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     lastEnd=audioCtx.currentTime+0.09; queueRep(); pump();
   }
   function setPart(p){ sel=p; if(isPlaying) restartLoop(); else { if(!p){ resetMovement(); realize(); } render(); } }
-  const lockables = () => [...document.querySelectorAll('[data-lock] select:not([data-live]), [data-lock] input'), $('resetBtn'), $('deleteBtn'), $('restoreBtn')];
+  const lockables = () => [...document.querySelectorAll('[data-lock] select:not([data-live]), [data-lock] input:not([data-live])'), $('resetBtn'), $('deleteBtn'), $('restoreBtn')];
   function startPractice(){
     if(!playable(currentPhrase)) return;
     ensureCtx(); newBus();
@@ -2953,7 +3021,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     queueRep(); pump(); timer=setInterval(pump,40); tick();
   }
   function stopPractice(){
-    isPlaying=false; shownRep=null; clearInterval(timer); if(rafId) cancelAnimationFrame(rafId);
+    isPlaying=false; shownRep=null; clearInterval(timer); if(hush) hush.pause(); if(rafId) cancelAnimationFrame(rafId);
     if(ended) { bus=null; } else killBus();                       // a finished run may ring out
     reps=[]; queue=[]; staffWrap.classList.remove('playing','listening','looping');
     $('playBtn').textContent='Start practice'; $('playBtn').classList.remove('stop'); lockRange(false); lockables().forEach(e=> e.disabled=false);
@@ -3037,8 +3105,11 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   const moveChanged=()=>{
     if(!isPlaying) resetMovement();
     else if(moving()){ S.mover=makeMover(S.src.home||0); S.next=S.mover(S.off); S.roundsSinceMove=0; }
-    updateVisibility(); saveSettings();
+    updateVisibility(); syncSkip(); saveSettings();
   };
+  $('skipBtn').addEventListener('click', skipKey);
+  document.addEventListener('keydown', e=>{ if((e.key==='n'||e.key==='N') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.matches && e.target.matches('input[type=text], textarea, select'))) skipKey(); });
+  $('keySig').addEventListener('change', ()=>{ redrawPart(); saveSettings(); });
   $('moveBy').addEventListener('change', moveChanged); $('moveCustom').addEventListener('input', moveChanged);
   $('randQual').addEventListener('change', ()=>{ updateMoveReadout(); saveSettings(); });
 
@@ -3136,7 +3207,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
 
   // hide or show the notes
   function syncEye(){ staffWrap.classList.toggle('blind',blind); const t=blind?'Show the notes':'Hide the notes and practise by ear'; $('eyeBtn').setAttribute('aria-label',t); $('eyeBtn').title=t; }
-  $('eyeBtn').addEventListener('click', ()=>{ blind=!blind; syncEye(); saveSettings(); redrawPart(); });
+  $('eyeBtn').addEventListener('click', ()=>{ blind=!blind; syncEye(); saveSettings(); redrawPart(); syncSkip(); });
   syncEye();
 
   // sound

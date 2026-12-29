@@ -3010,6 +3010,22 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   }
   function setPart(p){ sel=p; if(isPlaying) restartLoop(); else { if(!p){ resetMovement(); realize(); } render(); } }
   const lockables = () => [...document.querySelectorAll('[data-lock] select:not([data-live]), [data-lock] input:not([data-live])'), $('resetBtn'), $('deleteBtn'), $('restoreBtn')];
+  // Keep a phone's screen on while practice is running. The browser drops the lock whenever the page is hidden, so ask again on return.
+  let wake=null, wakeAsking=false;
+  async function keepAwake(){
+    if(!isPlaying || document.hidden || wake || wakeAsking || !navigator.wakeLock) return;
+    wakeAsking=true;
+    try{
+      const w=await navigator.wakeLock.request('screen');
+      if(!isPlaying) w.release().catch(()=>{});                    // stopped while we were asking
+      else { wake=w; w.addEventListener('release', ()=>{ if(wake===w) wake=null; }); }
+    }catch(e){}                                                   // refused, e.g. low battery: practice carries on as normal
+    wakeAsking=false;
+    if(isPlaying && !wake && !document.hidden && wakeAgain){ wakeAgain=false; keepAwake(); }
+  }
+  let wakeAgain=false;
+  function letSleep(){ const w=wake; wake=null; if(w) w.release().catch(()=>{}); }
+  document.addEventListener('visibilitychange', keepAwake);
   function startPractice(){
     if(!playable(currentPhrase)) return;
     ensureCtx(); newBus();
@@ -3018,10 +3034,10 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     $('playBtn').textContent='Stop'; $('playBtn').classList.add('stop'); lockRange(true); lockables().forEach(e=> e.disabled=true);
     beatPos=0; shownRep=null;
     if(on('countIn')){ const beat=60/curBpm(); for(let k=0;k<4;k++) queue.push({ t:lastEnd+k*beat, beat:k, count:true }); lastEnd+=4*beat; statusText.className='status-text listen'; statusText.innerHTML='<b>COUNT-IN</b> — GET READY'; }
-    queueRep(); pump(); timer=setInterval(pump,40); tick();
+    queueRep(); pump(); timer=setInterval(pump,40); tick(); if(wakeAsking) wakeAgain=true; keepAwake();
   }
   function stopPractice(){
-    isPlaying=false; shownRep=null; clearInterval(timer); if(hush) hush.pause(); if(rafId) cancelAnimationFrame(rafId);
+    isPlaying=false; shownRep=null; clearInterval(timer); if(hush) hush.pause(); letSleep(); if(rafId) cancelAnimationFrame(rafId);
     if(ended) { bus=null; } else killBus();                       // a finished run may ring out
     reps=[]; queue=[]; staffWrap.classList.remove('playing','listening','looping');
     $('playBtn').textContent='Start practice'; $('playBtn').classList.remove('stop'); lockRange(false); lockables().forEach(e=> e.disabled=false);

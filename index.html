@@ -733,6 +733,11 @@
           <select id="backing"><option value="chords">Chords</option><option value="drone">Drone</option><option value="off">Nothing</option></select>
           <div class="hint" id="backHint"></div>
         </div>
+        <div class="field" id="colourField">
+          <label for="chordColour">Chord colour</label>
+          <select id="chordColour"><option value="match">Match the style</option><option value="simple">Simple</option><option value="rich">Rich</option></select>
+          <div class="hint" id="colourHint"></div>
+        </div>
         <div class="field" id="backOn">
           <label for="backVol">Backing volume <span class="val" id="backVolVal"></span></label>
           <input type="range" id="backVol" min="5" max="100" value="55">
@@ -1577,7 +1582,8 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     const tune=m==='melody'||m==='licks', sus=on(tune?'sustain':'sustainRun');
     show('sustainRow',tune); show('sustainRunRow',!tune);
     $('sustainHint').textContent = m==='melody' ? 'Lets the line rest on longer notes at the ends of ideas.' : m==='licks' ? 'Plays long endings as written. Off keeps them short.' : m==='arp' ? 'Holds the last note of each chord.' : 'Holds the top or bottom of the run and the note it lands on.';
-    show('restsRow', m==='melody'); show('backOn', val('backing')!=='off');
+    show('restsRow', m==='melody'); show('backOn', val('backing')!=='off'); show('colourField', val('backing')==='chords' && m!=='arp');
+    $('colourHint').textContent={ match:'Plain chords under flowing melodies and scales; licks keep the chords they were written with.', simple:'Three-note chords. Dominant chords keep the 7th that pulls them home.', rich:'Adds a 7th to every plain chord.' }[val('chordColour')];
     $('backHint').textContent = val('backing')==='drone' ? 'The root and 5th of the key, held underneath.' : m==='saved' ? 'The chords each phrase was saved with.' : m==='licks' || (m==='melody' && val('melStyle')==='lick') ? 'The chords this lick is written for. They keep going while you echo.' : m==='arp' ? 'Each chord sounds softly under its arpeggio, and again while you echo.' : 'The home chord of the scale, held underneath.';
     if(m==='melody' && val('melStyle')==='lick') $('sustainHint').textContent='Lets the line hold its goal note and lean on a few others.';
     show('varietyField', f==='mixed' && !(m==='melody' && val('melStyle')==='lick')); show('swingField', f==='swing' || (f==='mixed' && on('mixedSwing')));
@@ -1863,11 +1869,12 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     });
     return notes;
   }
-  // the home chord of a scale, for melodies and runs that stay in one key
+  // the home chord of a scale, for melodies and runs that stay in one key: a plain triad,
+  // plus the ♭7 where that note is what gives the scale its character (Mixolydian and its relatives)
   function tonicChord(key, scale){
     if(scale.iv.length===12) return makeChord(key,[{iv:0,deg:1},{iv:7,deg:5}],'');
-    if(scale.iv.length===7) return diatonicChord(key,scale,1,scale.iv[4]===7?4:3);
-    const {third,fifth}=homeTones(scale), t=[{iv:0,deg:1}]; if(third) t.push({iv:third,deg:3}); if(fifth) t.push({iv:fifth,deg:5});
+    if(scale.iv.length===7) return diatonicChord(key,scale,1,scale.iv[4]===7&&scale.iv.includes(4)&&scale.iv.includes(10)?4:3);
+    const {third,fifth}=homeTones(scale), t=[{iv:0,deg:1}]; if(third) t.push({iv:third,deg:3}); if(fifth) t.push({iv:fifth,deg:5}); if(scale.iv.length===8 && third===4 && scale.iv.includes(10)) t.push({iv:10,deg:7});
     return makeChord(key,t,'');
   }
 
@@ -2926,6 +2933,17 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     const end=t+Math.max(dur-0.03,at+0.01), rel=slow?0.12:0.07; g.gain.setTargetAtTime(0,end,rel);
     [o,o2].forEach(x=>{ x.start(t); x.stop(end+rel*6); live.add(x); }); o.onended=()=>{ live.delete(o); live.delete(o2); g.disconnect(); };
   }
+  // Chord colour: the notes to sound for a chord. info = { arp, key, solo } from the phrase it belongs to.
+  function colourTones(ch, info){
+    const how=val('chordColour'), t=ch.tones; if(info.arp || how==='match') return t;       // arpeggios always hear the chord being practised
+    const has=iv=>t.some(x=>x.iv===iv), dom=has(10) && (has(4) || (has(5)&&!has(3)));
+    if(how==='simple'){ const third=t.some(x=>x.deg===3); return t.filter(x=> x.deg===1 || x.deg===3 || x.deg===5 || (!third && (x.deg===2||x.deg===4)) || (x.deg===7 && dom)); }
+    if(t.some(x=>x.deg===7) || !t.some(x=>x.deg===3) || has(8)) return t;
+    // rich: add the 7th that fits, judged by the melody when one chord lasts the whole phrase, otherwise by the key
+    const p7=iv=>pc(ch.root+iv), s=info.solo, inKey=iv=> info.key===null || info.key===undefined ? null : [0,2,4,5,7,9,11].includes(pc(p7(iv)-info.key));
+    const iv = s && s.has(p7(10))!==s.has(p7(11)) ? (s.has(p7(11))?11:10) : inKey(10)!==inKey(11) ? (inKey(11)?11:10) : has(4)?11:10;
+    return t.filter(x=>x.deg!==6).concat({ iv, deg:7 }).sort((a,b)=>a.iv-b.iv);
+  }
   function voiceChord(ch){
     const trans=num('transposition'), rt=pc(ch.root+trans), bass=43+pc(rt-43);                        // G2–F♯3
     let up=ch.tones.filter(t=>t.deg!==1); if(up.length>3) up=up.filter(t=> t.deg!==5 || t.iv!==7); up=up.slice(0,4); if(up.length<3) up=up.concat({ iv:12, deg:1 });
@@ -2960,8 +2978,8 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     const endPos=echo ? b+(b-beatPos) : b, playDur=at(b), total=at(endPos);
     for(let k=Math.ceil(beatPos-1e-4); k<endPos-1e-4; k++) queue.push({ t:start+at(k), beat:k });
     // backing: the same chords run again under the echo half
-    const half=b-beatPos, laps=echo?2:1;
-    for(let lap=0;lap<laps;lap++) bed.forEach((x,i)=>{ const a=x.at+lap*half, z=(i+1<bed.length?bed[i+1].at:b)+lap*half; if(z-a>1e-3) queue.push({ t:start+at(a), pad:x.ch, dur:at(z)-at(a) }); });
+    const half=b-beatPos, laps=echo?2:1, info={ arp:!!ph.arp, key:ph.notes.sigKey, solo:bed.length===1 ? new Set(ph.notes.map(n=>pc(n.midi))) : null };
+    for(let lap=0;lap<laps;lap++) bed.forEach((x,i)=>{ const a=x.at+lap*half, z=(i+1<bed.length?bed[i+1].at:b)+lap*half; if(z-a>1e-3) queue.push({ t:start+at(a), pad:x.ch, info, dur:at(z)-at(a) }); });
     if(ph.tonic!==null && ph.tonic!==undefined) queue.push({ t:start, drone:ph.tonic, fifth:!bed.length || !bed[0].ch.tones.some(t=>t.iv===6||t.iv===8), dur:total });
     queue.sort((x,y)=> x.t-y.t);
     beatPos=Math.round(endPos*48)/48;                              // keeps triplets and sixteenths exactly on the grid
@@ -2976,7 +2994,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     for(let guard=0;guard<40;guard++){
       while(queue.length && queue[0].t<now+look){ const e=queue.shift(); const t=Math.max(e.t,now+0.005);
         if(e.midi!==undefined) playTone(audioCtx,bus,e.midi,t,e.dur);
-        else if(e.pad){ if(val('backing')==='chords') playChord(audioCtx,e.pad,t,e.dur); }
+        else if(e.pad){ if(val('backing')==='chords') playChord(audioCtx,{ root:e.pad.root, tones:colourTones(e.pad,e.info) },t,e.dur); }
         else if(e.drone!==undefined){ if(val('backing')==='drone') playDrone(audioCtx,e.drone,e.fifth,t,e.dur); }
         else if(e.count || on('click')){ const m=val('clickBeats'), k=e.beat; if(e.count || m!=='24' || k%2===1) playClick(audioCtx,t, e.count ? k===0 : m==='24' ? false : +m>0 && k%+m===0); } }
       if(ended){ if(now>=lastEnd) stopPractice(); return; }
@@ -3165,7 +3183,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
 
   // metronome and pauses: all can change while playing
   $('backVol').addEventListener('input', ()=>{ if(padBus) padBus.gain.setTargetAtTime(padGain(),audioCtx.currentTime,0.03); });
-  ['backing','backVol','click','clickBeats','countIn','gapLoop','gapChord','clickVol'].forEach(id=> $(id).addEventListener('change', ()=>{ updateVisibility(); saveSettings(); }));
+  ['backing','chordColour','backVol','click','clickBeats','countIn','gapLoop','gapChord','clickVol'].forEach(id=> $(id).addEventListener('change', ()=>{ updateVisibility(); saveSettings(); }));
 
   // colours
   const THEMES=[['dessau','Dessau'],['zurich','Zürich'],['ulm','Ulm'],['basel','Basel'],['weimar','Weimar'],['plum','Plum (the first Echo colours)']], doc=document.documentElement;

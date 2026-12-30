@@ -490,7 +490,7 @@
         <div class="field" data-show="melody:lick">
           <label for="spice">Half-step approaches <span class="val" id="spiceVal"></span></label>
           <input type="range" id="spice" min="0" max="100" value="45" step="5">
-          <div class="hint">Notes from outside the key that lead into a target.</div>
+          <div class="hint" id="spiceHint"></div>
         </div>
         <div class="field" data-show="melody:line">
           <label for="scale">Scale</label>
@@ -1461,7 +1461,11 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
   SHAPES.forEach(([id,n])=> addOpt($('lickShape'),id,n));
   addOpt($('genre'),'all','All styles');
   Object.entries(GENRE_LABEL).forEach(([id,n])=> addOpt($('genre'),id,n));
-  function MOVES_H_FILL(){ [['random','Surprise me'],['251','ii–V–I (major)'],['m251','ii–V–i (minor)'],['turn','I–vi–ii–V–I'],['back','Backdoor (iv–♭VII–I)'],['plagal','IV–iv–I'],['three','I–III7–vi'],['blues','Blues (I7–IV7–I7)'],['maj','One major chord'],['min','One minor chord'],['dom','One dominant 7 chord']].forEach(m=> addOpt($('melMove'),m[0],m[1])); }
+  function MOVES_H_FILL(){
+    const put=(label,list)=>{ const g=addGroup($('melMove'),label); list.forEach(m=> addOpt(g,m[0],m[1])); };
+    put('Jazz & blues (7th chords)',[['random','Surprise me: jazz & blues'],['251','ii–V–I (major)'],['m251','ii–V–i (minor)'],['turn','I–vi–ii–V–I'],['back','Backdoor (iv–♭VII–I)'],['plagal','IV–iv–I'],['three','I–III7–vi'],['blues','Blues (I7–IV7–I7)'],['maj','One major chord'],['min','One minor chord'],['dom','One dominant 7 chord']]);
+    put('Pop, folk & rock (plain chords)',[['randomsong','Surprise me: pop, folk & rock'],['axis','I–V–vi–IV'],['three4','I–IV–V–I'],['sixfour','vi–IV–I–V'],['doowop','I–vi–IV–V'],['rock','I–♭VII–IV'],['andal','i–♭VII–♭VI–V (minor)'],['minhome','i–iv–V–i (minor)'],['minloop','i–♭VI–♭III–♭VII (minor)'],['groove','i–IV (Dorian groove)']]);
+  }
   function fillLicks(){
     const g=val('genre'), ov=val('lickOver'), sh=val('lickShape'), sel=$('lick'), prev=sel.value;
     sel.innerHTML=''; addOpt(sel,'random','Random');
@@ -1586,6 +1590,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     $('colourHint').textContent={ match:'Plain chords under flowing melodies and scales; licks keep the chords they were written with.', simple:'Three-note chords. Dominant chords keep the 7th that pulls them home.', rich:'Adds a 7th to every plain chord.' }[val('chordColour')];
     $('backHint').textContent = val('backing')==='drone' ? 'The root and 5th of the key, held underneath.' : m==='saved' ? 'The chords each phrase was saved with.' : m==='licks' || (m==='melody' && val('melStyle')==='lick') ? 'The chords this lick is written for. They keep going while you echo.' : m==='arp' ? 'Each chord sounds softly under its arpeggio, and again while you echo.' : 'The home chord of the scale, held underneath.';
     if(m==='melody' && val('melStyle')==='lick') $('sustainHint').textContent='Lets the line hold its goal note and lean on a few others.';
+    $('spiceHint').textContent=isSong(val('melMove')) ? 'Notes from outside the key that lead into a target. Plain chords get far fewer of them.' : 'Notes from outside the key that lead into a target.';
     show('varietyField', f==='mixed' && !(m==='melody' && val('melStyle')==='lick')); show('swingField', f==='swing' || (f==='mixed' && on('mixedSwing')));
     $('feelHint').textContent = f==='swing' ? (m!=='licks' && isTriplet() ? 'Triplets are already uneven, so swing has no effect on them.' : m!=='licks' && num('noteValue')===1 ? 'Quarter notes fall on the beat, so swing is only heard on eighths and sixteenths.' : 'Each pair of notes is played long–short.')
       : f==='mixed' ? 'Note lengths vary. Notes are chosen the same way; only the timing changes.'
@@ -1832,7 +1837,7 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     return best.map(i=>clamp(i,0,pool.length-1));
   }
   function melodySource(){
-    if(val('melStyle')==='lick') return lickLike();
+    if(val('melStyle')==='lick') return isSong(val('melMove')) ? songLine(val('melMove')) : lickLike();
     const {lo,hi}=range(), name=scaleName('scale'), scale=SCALES[name], root=num('root');
     const pcs=new Set(scale.iv.map(i=>pc(root+i))), pool=[];
     for(let m=lo;m<=hi;m++) if(pcs.has(pc(m))) pool.push(m);
@@ -1865,7 +1870,8 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
     H.forEach(h=>{
       let i=spans.findIndex(([a,b])=> h.at<b-1e-6); if(i<0) return;
       (notes[i].bk=notes[i].bk||[]).push({ off:h.at-spans[i][0], ch:h.ch });
-      const lab=!notes[i].chord ? i : i+1; if(notes[lab]) notes[lab].chord={ name:h.ch.name(), roman:'', ch:h.ch };
+      // a chord that arrives in a rest is named over the next note
+      const silent=h.at>=spans[i][1]-(notes[i].rest||0)-1e-6, lab=!notes[i].chord && !silent ? i : i+1; if(notes[lab]) notes[lab].chord={ name:h.ch.name(), roman:'', ch:h.ch };
     });
     return notes;
   }
@@ -2004,6 +2010,109 @@ let turns=0; for(let i=2;i<n.length;i++) if((n[i]-n[i-1])*(n[i-1]-n[i-2])<0) tur
       const seen=new Set(), path=marks.map((m,i)=> m.t && !seen.has(m.c) && (seen.add(m.c),1) || i===marks.length-1 ? nameOf(notes[i],true)+' ('+(DEG_NAME[m.deg]||'')+' of '+by(m.c).ch.name()+')' : null).filter(Boolean);
       attachHarmony(notes,H);
       return { notes, loop:notes, tonic:key, label:'Lick-like · '+move[1]+' in '+KEY_SHORT[key]+(minor?' minor':''), desc:'Ringed notes are the targets: '+path.join(' → ')+'.'+(f.folded?' '+FOLD_NOTE:'') };
+    } };
+  }
+
+  // ---------- Song-like melodies over plain chords ----------
+  // Songs work differently from jazz lines: a short rhythmic hook is sung over two chords, then sung again over
+  // the next two with its notes adjusted to fit. Steps, repeated notes and long notes carry it; the line sits in
+  // a singable range and lands on roots, 3rds and 5ths.
+  const DORIAN=[0,2,3,5,7,9,10], MINOR=[0,2,3,5,7,8,10], MIXO=[0,2,4,5,7,9,10], MAJOR=[0,2,4,5,7,9,11];
+  const SONG_H = [   // id, name, four chords, scale, signature, comes home at the end?
+    ['axis','I–V–vi–IV','I V vi IV',MAJOR,0,false], ['three4','I–IV–V–I','I IV V I',MAJOR,0,true], ['sixfour','vi–IV–I–V','vi IV I V',MAJOR,0,false],
+    ['doowop','I–vi–IV–V','I vi IV V',MAJOR,0,false], ['rock','I–♭VII–IV','I bVII IV IV',MIXO,5,false],
+    ['andal','i–♭VII–♭VI–V (minor)','i bVII bVI V',MINOR,3,false], ['minhome','i–iv–V–i (minor)','i iv V i',MINOR,3,true],
+    ['minloop','i–♭VI–♭III–♭VII (minor)','i bVI bIII bVII',MINOR,3,false], ['groove','i–IV (Dorian groove)','i IV i IV',DORIAN,10,false]
+  ];
+  // rhythms for one hook (two chords), in note values; negative = rest
+  const HOOKS={
+    8:[[1,1,1,1,1,1,2],[2,1,1,2,2],[1,1,2,1,1,2],[2,2,1,1,2],[3,1,1,1,2],[3,1,2,2],[1,1,1,2,1,2],[2,1,1,4],[1,1,1,1,4],[1,2,1,2,2],[3,3,2],[1,1,2,2,1,1],
+       [-1,1,1,1,2,2],[-1,1,1,1,1,1,2],[1,1,1,1,2,-2],[2,1,1,-1,1,2],[-1,1,2,-1,1,2],[1,1,2,3,-1]],
+    12:[[2,1,2,1,3,3],[1,1,1,3,1,1,1,3],[2,1,3,2,1,3],[3,2,1,3,3],[2,1,2,1,2,1,3],[3,1,1,1,6],[-2,1,2,1,3,3],[2,1,2,1,3,-3],[-2,1,3,2,1,3]]
+  };
+  const isSong = id => id==='randomsong' || SONG_H.some(x=>x[0]===id);
+  let lastSong=null, lastTune='';
+  function songLine(want){
+    const {lo,hi}=range(), root=num('root'), v=num('noteValue'), U=isTriplet()?6:4, beatU=Math.max(1,Math.round(1/v));
+    const spice=num('spice')/100, sus=on('sustain'), breathe=on('rests'), loose=feel()==='mixed';
+    const mv = want==='randomsong' ? pick(SONG_H.filter(x=>x[0]!==lastSong)) : SONG_H.find(x=>x[0]===want); lastSong=mv[0];
+    const [,name,spec4,baseScale,parent,home]=mv, minor=baseScale===MINOR||baseScale===DORIAN;
+    const chords=spec4.split(' ').map((t,i)=>{
+      const c=parseChord(t), tones=QUAL[c.id].tones, iv=baseScale===MINOR&&t==='V' ? [0,2,3,5,7,8,11] : baseScale;    // V in minor borrows the leading tone
+      return { ...c, spec:t, at:i*U, scale:new Set(iv.map(x=>pc(root+x))), ivs:iv, tones:tones.map(x=>({ pc:pc(root+c.rel+x.iv), deg:x.deg })), pcs:new Set(tones.map(x=>pc(root+c.rel+x.iv))) };
+    });
+    // --- rhythm: one hook, used twice
+    const all=HOOKS[2*U].filter(p=> (breathe||p.every(x=>x>0)) && (loose || !p.some((x,i)=> x===2 && p.slice(0,i).reduce((a,b)=>a+Math.abs(b),0)%2===1) || Math.random()<0.4));
+    const plain=Array(2*U).fill(1), hook = sus||breathe ? pick(all) : plain, again = Math.random()<0.8 ? hook : sus||breathe ? pick(all) : plain;
+    const ev=[]; let pre=0;
+    [hook,again].forEach((p,b)=>{ let t=b*2*U; p.forEach(x=>{
+      const d=Math.abs(x); if(home && t>=3*U){ t+=d; return; }                              // the last chord is one long arrival
+      if(x<0){ if(ev.length){ ev[ev.length-1].d+=d; ev[ev.length-1].r+=d; } else pre+=d; }
+      else ev.push({ t, d, r:!sus&&d>1&&breathe?d-1:0, bar:b }); t+=d; }); });
+    if(home){
+      const e=ev[ev.length-1]; let end=4*U, over=e.t+e.d-3*U; if(over>0){ e.d-=over; e.r=Math.min(e.r,Math.max(0,e.d-1)); }     // clear the way for the landing
+      let hold = sus ? (breathe ? Math.round(U*0.75) : U) : 1; if(!breathe){ hold=Math.ceil(hold/beatU)*beatU; end=3*U+hold; }
+      ev.push({ t:3*U, d:end-3*U, r:end-3*U-hold, bar:1, final:true });
+    }
+    const n=ev.length, total=ev[n-1].t+ev[n-1].d;
+    ev.forEach((e,i)=>{ const next=Math.floor(e.t/U)*U+U, crosses=e.t+e.d-e.r>next && next<4*U; e.c=chords[Math.min(3,Math.floor((crosses?next:e.t)/U))];    // a note held over a change belongs to the new chord
+      e.change = i===0 || ev[i-1].c!==e.c; e.strong=e.change||e.d-e.r>=3; e.beat=e.t%beatU===0; });
+    // --- notes
+    const mid=clamp((lo+hi)/2+(Math.random()-0.5)*(hi-lo)*0.3, lo+4, hi-4);
+    const near=(set,a,dir)=>{ for(let m=a+dir; Math.abs(m-a)<=6; m+=dir) if(set.has(pc(m))) return m; return a+dir*2; };
+    const move=(c,m,k)=>{ const s=Math.sign(k); for(let i=0;i<Math.abs(k);i++) m=near(c.scale,m,s); return m; };
+    const snap=(c,m)=>{ if(c.pcs.has(pc(m))&&m>=lo&&m<=hi) return m; const o=[]; for(let d=1;d<=14;d++) [m-d,m+d].forEach(x=>{ if(c.pcs.has(pc(x))&&x>=lo&&x<=hi) o.push([x,d]); }); if(!o.length) return clamp(m,lo,hi); return o.length>1 && o[1][1]-o[0][1]<=1 && Math.random()<0.4 ? o[1][0] : o[0][0]; };
+    const inScale=(c,m)=> c.scale.has(pc(m)) ? m : near(c.scale,m,Math.random()<0.5?1:-1);
+    const nA=ev.filter(e=>e.bar===0).length;
+    function build(){
+      const p=[snap(ev[0].c,Math.round(mid+(Math.random()-0.5)*8))]; let dir=Math.random()<0.5?-1:1;
+      const shift=Math.random()<0.6?0:pick([-2,-1,1,2]);
+      for(let i=1;i<n;i++){
+        const e=ev[i], a=p[i-1], j=i-nA; let m;
+        if(e.bar===1 && again===hook && j<nA && j<(n-nA)-2) m=move(e.c,inScale(e.c,p[j]),shift);          // the hook again
+        else { const x=Math.random(); if(Math.random()<0.32) dir=-dir; m = x<0.2 ? inScale(e.c,a) : x<0.74 ? move(e.c,a,dir) : x<0.93 ? move(e.c,a,2*dir) : move(e.c,a,pick([3,4])*dir); }
+        if(e.strong) m=snap(e.c,m); if(m<lo||m>hi) return null; p.push(m);
+      }
+      return p;
+    }
+    function score(p){
+      let s=0, same=0, run=0;
+      for(let i=1;i<n;i++){
+        const d=p[i]-p[i-1], ad=Math.abs(d);
+        if(d===0){ same++; run++; if(run>=3) s-=2; } else run=0;
+        s+= d===0?0.25 : ad<=2?0.8 : ad<=4?0.45 : ad===5||ad===7?-0.1 : ad===12?-0.3 : -1.6;
+        if(ad>4 && i+1<n){ const e=p[i+1]-p[i]; s+= e*d<=0 && Math.abs(e)<=4 ? 0.8 : -1.2; }
+        if(i>2 && d && p[i]===p[i-2] && p[i-1]===p[i-3]) s-=1.2;
+        if(ev[i].change && ad<=2) s+=0.6;
+        if(!ev[i].strong && ev[i].beat) s+= ev[i].c.pcs.has(pc(p[i]))?0.4:-0.3;
+      }
+      s/=Math.max(1,n/9);
+      s-= Math.max(0,same/n-0.34)*14; const hiN=Math.max(...p), loN=Math.min(...p), span=hiN-loN;
+      s-= Math.max(0,5-span)*1.1+Math.max(0,span-12)*0.9; s-= Math.max(0,4-new Set(p).size)*1.6;
+      const tops=p.filter(x=>x===hiN).length; s+= tops===1?0.8:tops>3?-0.8:0; s-=Math.abs((hiN+loN)/2-mid)*0.12;
+      const z=p[n-1], g=pc(z-root); if(home){ s+= g===0?3:g===(minor?3:4)?1.6:0; s+= Math.abs(z-p[n-2])<=2&&z!==p[n-2]?1.6:0; }
+      else { s+= g===0?-0.6:0.6; s+= Math.abs(z-p[0])<=5?1:-0.5; }                                // stay open, and lead back to the start
+      return s+Math.random()*1.8;
+    }
+    let best=null, bs=-1e9; const shape=p=>p.map((x,i)=>i?x-p[i-1]:0).join();
+    for(let i=0;i<420;i++){ const p=build(); if(!p) continue; const s=score(p); if(s>bs && shape(p)!==lastTune){ bs=s; best=p; } }
+    if(!best) return { error:'RANGE TOO NARROW FOR THIS MELODY — WIDEN IT' };
+    lastTune=shape(best);
+    // a few half-step approaches: far fewer than over jazz chords
+    for(let i=1;i<n-1;i++) if(!ev[i].strong && ev[i].d===1 && Math.random()<spice*0.4){
+      const t=best[i+1], c=[t-1,t+1].filter(x=> x>=lo&&x<=hi&&!ev[i].c.scale.has(pc(x))&&x!==best[i-1]&&best[i-1]!==t&&Math.abs(x-best[i-1])<=4); if(c.length) best[i]=pick(c);
+    }
+    const end=total, spec=chords.filter((c,i)=> c.at<end && (!i || chords[i-1].spec!==c.spec)).map(c=>c.spec+'@'+r4(c.at*v)).join(' ');
+    const deg=(c,m)=>{ const t=c.tones.find(t=>t.pc===pc(m)); return t?DEG_NAME[t.deg]:''; };
+    return { steps:1, home:root, parent, keyName:key=>KEY_SHORT[key]+(minor?' minor':''), realize(key){
+      const f=shiftToFit(best,key-root), H=harmonyFrom(spec,key), hOf=c=> [...H].reverse().find(h=>h.at<=c.at*v+1e-6);
+      const sp=new Map(chords.map(c=>{ const h=hOf(c), iv=c.ivs.map(x=>pc(x-c.rel)).sort((a,b)=>a-b); return [c, spell(h.ch.root,iv,[1,2,3,4,5,6,7],false,0,LETTERS.indexOf(h.ch.sp.root[0]))]; }));
+      const notes=f.midis.map((x,i)=>{ const e=ev[i], out=!e.c.scale.has(pc(best[i])); return { midi:x, dur:r4(e.d*v), rest:r4(e.r*v), sp:sp.get(e.c), out, flat:out?f.midis[i+1]<x:undefined, tgt:e.change }; });
+      if(isTriplet()) notes.forEach((o,i)=>{ o.dur=ev[i].d*v; o.rest=ev[i].r*v; });
+      if(pre) notes[0].pre=pre*v;
+      const path=ev.map((e,i)=> e.change&&deg(e.c,best[i]) ? nameOf(notes[i],true)+' ('+deg(e.c,best[i])+' of '+hOf(e.c).ch.name()+')' : null).filter(Boolean);
+      attachHarmony(notes,H);
+      return { notes, loop:notes, tonic:key, label:'Song-like · '+name.replace(' (minor)','')+' in '+KEY_SHORT[key]+(minor?' minor':''), desc:'Ringed notes are the targets: '+path.join(' → ')+'.'+(f.folded?' '+FOLD_NOTE:'') };
     } };
   }
 

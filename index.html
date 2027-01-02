@@ -2164,11 +2164,11 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   // =====================================================================
   const range = () => ({ lo:num('lowNote'), hi:num('highNote') });
   // Move a list of pitches by a key shift, choosing the octave that suits the range.
-  function shiftToFit(midis, d, far){                            // far: a loaded piece may sit two octaves away (cello music on a guitar)
-    const {lo,hi}=far||range(); d=wrap6(d);
+  function shiftToFit(midis, d, far, aim){                            // far: a loaded piece may sit two octaves away (cello music on a guitar)
+    const {lo,hi}=far||range(); d=wrap6(d); aim=aim||0;
     let best=null;
     for(const s of far?[d,d-12,d+12,d-24,d+24]:[d,d-12,d+12]){
-      const over=midis.reduce((a,m)=> a+Math.max(0,lo-m-s,m+s-hi),0), cost=over*100+Math.abs(s);
+      const over=midis.reduce((a,m)=> a+Math.max(0,lo-m-s,m+s-hi),0), cost=over*100+Math.abs(s-aim);
       if(!best || cost<best.cost) best={ s, cost, over };
     }
     return { s:best.s, folded:best.over>0, midis:midis.map(m=>{ let x=m+best.s; while(x<lo && x+12<=hi) x+=12; while(x>hi && x-12>=lo) x-=12; return clamp(x,lo,hi); }) };
@@ -3511,7 +3511,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   function freezePhrase(p){ return { label:p.label||'', desc:p.desc||'', arp:p.arp?1:0, tonic:p.tonic===null||p.tonic===undefined?0:1, n:freezeNotes(p.notes), l:p.loop&&p.loop!==p.notes?freezeNotes(p.loop):0 }; }
   function freeze(src, key, now){
     const steps=[]; for(let i=0;i<src.steps;i++){ const p=src.steps>1?src.realize(key,i):now; if(!playable(p)) return null; steps.push(freezePhrase(p)); }
-    const o=src.parent; return { v:1, home:key, k:o===undefined?null:o, ...(now&&now.swing!==undefined?{ sw:now.swing }:{}), ...(now&&now.who?{ who:now.who }:{}), ...(now&&now.comp?{ bg:now.comp }:{}), ...(now&&now.tempo?{ tp:now.tempo }:{}), ...(now?meterData(now.notes,true):{}), steps };
+    const o=src.parent; return { v:1, home:key, k:o===undefined?null:o, ...(now&&now.swing!==undefined?{ sw:now.swing }:{}), ...(now&&now.who?{ who:now.who }:{}), ...(now&&now.comp?{ bg:now.comp }:{}), ...(now&&now.tempo?{ tp:now.tempo }:{}), ...(now?meterData(now.notes,true):{}), ...soundsNow(src), steps };
   }
   // Two notes at once. Only on instruments that can, and only where a hand can reach both (pitches as written for the instrument).
   const STRUNG={ guitar:{ open:[76,71,67,62,57,52], top:21, span:4 }, bass:{ open:[55,50,45,40], top:21, span:4 }, violin:{ open:[76,69,62,55], top:24, span:5, near:1 }, viola:{ open:[69,62,55,48], top:24, span:5, near:1 }, cello:{ open:[57,50,43,36], top:24, span:5, near:1 } };
@@ -3521,8 +3521,8 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   // the second note, if it can be played here. What the phrase holds is kept either way, so changing instruments loses nothing.
   function lowNote(n){ const h=n.h0; if(!h) return; const m=n.midi-h.iv, b=h.b||0; if(!canDouble(n.midi-(n.x&&n.x.b||0),m-b)) return; const p=pc(m), a=wrap6(p-LETTER_PC[h.l]); n.low={ midi:m, b }; if(Math.abs(a)<=1) n.low.sp={ map:{ [p]:{ l:h.l, a } }, flat:a<0 }; else n.low.sp=n.sp; }
-  function thawNotes(a, home, key){
-    const d=pc(key-home), dl=d ? (letterOf(key)-letterOf(home)+7)%7 : 0, i0=instrument(), r0=range(), all=i0.def||[i0.lo,i0.hi], f=shiftToFit(a.map(x=>x.m),d,r0.lo===all[0]&&r0.hi===all[1]?i0:r0);
+  function thawNotes(a, home, key, tr){
+    const d=pc(key-home), dl=d ? (letterOf(key)-letterOf(home)+7)%7 : 0, i0=instrument(), r0=range(), all=i0.def||[i0.lo,i0.hi], f=shiftToFit(a.map(x=>x.m),d,r0.lo===all[0]&&r0.hi===all[1]?i0:r0, tr===undefined?0:12*Math.round((tr-num('transposition'))/12));
     const chord=c=> makeChord(pc(c[0]+d), c[2].map(t=>({ iv:t[0], deg:t[1] })), c[1], '', (c[3]+dl)%7);
     const out=a.map((x,i)=>{
       const n={ midi:f.midis[i], dur:x.d, rest:x.r||0, out:!!x.o, tgt:!!x.t, x:x.e }, l=(x.s[0]+dl)%7, acc=wrap6(pc(n.midi)-LETTER_PC[l]), p=pc(n.midi);
@@ -3540,14 +3540,15 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   function frozenSource(data, name){
     return { steps:data.steps.length, home:data.home, parent:data.k===undefined?null:data.k, frozen:data, realize(key,step){
-      const s=data.steps[step]||data.steps[0], notes=thawNotes(s.n,data.home,key), moved=key!==data.home; if(data.sw!==undefined) notes.swing=data.sw; withMeter(notes,data);
-      return { moved:notes.moved, fit:notes.fit, notes, loop:s.l?withMeter(thawNotes(s.l,data.home,key),data):notes, swing:data.sw, who:data.who, comp:data.bx||data.bg||(data.acc==='held'?'held':undefined), tempo:data.tp, arp:!!s.arp, tonic:s.tonic?key:null, label:(name||s.label)+(moved?' · now in '+KEY_SHORT[key]:''), desc:moved&&/^Ringed/.test(s.desc)?'Ringed notes are the targets.':s.desc };
+      const s=data.steps[step]||data.steps[0], notes=thawNotes(s.n,data.home,key,data.tr), moved=key!==data.home; if(data.sw!==undefined) notes.swing=data.sw; withMeter(notes,data);
+      return { moved:notes.moved, fit:notes.fit, notes, loop:s.l?withMeter(thawNotes(s.l,data.home,key,data.tr),data):notes, swing:data.sw, who:data.who, comp:data.bx||data.bg||(data.acc==='held'?'held':undefined), tempo:data.tp, arp:!!s.arp, tonic:s.tonic?key:null, label:(name||s.label)+(moved?' · now in '+KEY_SHORT[key]:''), desc:moved&&/^Ringed/.test(s.desc)?'Ringed notes are the targets.':s.desc };
     } };
   }
+  const soundsNow = src => src&&src.frozen&&src.frozen.tr!==undefined ? { tr:num('transposition') } : {};      // what is written down is the part as this instrument reads it
   // the picked part, written down as a phrase
   function partData(){
     const N=displayNotes(currentPhrase), p=sel&&partOfSel(N); if(!p || p.b<=p.a) return null; const o=S.src.parent, n=cutPart(N,p);
-    return { v:1, home:curKey(), k:o===undefined?null:o, ...(currentPhrase.swing===undefined?{}:{ sw:currentPhrase.swing }), ...(currentPhrase.who?{ who:currentPhrase.who }:{}), ...(currentPhrase.comp?{ bg:currentPhrase.comp }:{}), ...(currentPhrase.tempo?{ tp:currentPhrase.tempo }:{}), ...meterData(currentPhrase.notes,p.a===0), steps:[{ label:currentPhrase.label||'', desc:'', arp:currentPhrase.arp?1:0, tonic:currentPhrase.tonic===null||currentPhrase.tonic===undefined?0:1, n:freezeNotes(n), l:0 }] };
+    return { v:1, home:curKey(), k:o===undefined?null:o, ...(currentPhrase.swing===undefined?{}:{ sw:currentPhrase.swing }), ...(currentPhrase.who?{ who:currentPhrase.who }:{}), ...(currentPhrase.comp?{ bg:currentPhrase.comp }:{}), ...(currentPhrase.tempo?{ tp:currentPhrase.tempo }:{}), ...meterData(currentPhrase.notes,p.a===0), ...soundsNow(S.src), steps:[{ label:currentPhrase.label||'', desc:'', arp:currentPhrase.arp?1:0, tonic:currentPhrase.tonic===null||currentPhrase.tonic===undefined?0:1, n:freezeNotes(n), l:0 }] };
   }
   const sigOf = d => JSON.stringify(d.steps.map(s=> s.n.map(x=>[x.m-d.steps[0].n[0].m,x.d,x.r||0,x.p||0,...(x.h?[x.m-x.h[0]]:[])])))+'|'+pc(d.steps[0].n[0].m-d.home);
 
@@ -3622,7 +3623,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     const chord=c=> Array.isArray(c) && N(c[0],0,11) && str(c[1],20) && Array.isArray(c[2]) && c[2].length<=8 && c[2].every(t=>Array.isArray(t)&&N(t[0],0,30)&&N(t[1],1,13)) && N(c[3],0,6);
     const note=x=> x && N(x.m,0,127) && x.m%1===0 && N(x.d,0.01,64) && Array.isArray(x.s) && N(x.s[0],0,6) && N(x.s[1],-1,1) && (x.r===undefined||(N(x.r,0,64)&&x.r<x.d)) && (x.p===undefined||N(x.p,0,64)) && (x.e===undefined||(x.e&&typeof x.e==='object'&&Object.keys(x.e).every(k=>/^[agkbswv]$/.test(k)&&N(x.e[k],0,2)))) && (x.h===undefined||(Array.isArray(x.h)&&N(x.h[0],0,x.m)&&x.h[0]%1===0&&N(x.h[1],0,6)&&x.h[1]%1===0&&N(x.h[2],-1,1)&&(x.h[3]===undefined||N(x.h[3],0,3)))) && (!x.c||chord(x.c)) && (!x.b||(Array.isArray(x.b)&&x.b.every(b=>Array.isArray(b)&&N(b[0],-64,64)&&chord(b[1]))));
     const step=s=> s && str(s.label,200) && str(s.desc,600) && Array.isArray(s.n) && s.n.length>1 && s.n.length<=1500 && s.n.every(note) && (!s.l || (Array.isArray(s.l)&&s.l.length>1&&s.l.length<=1500&&s.l.every(note)));
-    return (Array.isArray(list)?list:[]).filter(x=> x && str(x.name,120) && x.data && N(x.data.home,0,11) && x.data.home%1===0 && (x.data.k===undefined||x.data.k===null||(N(x.data.k,0,11)&&x.data.k%1===0)) && Array.isArray(x.data.steps) && x.data.steps.length>=1 && x.data.steps.length<=40 && x.data.steps.every(step) && (x.data.sw===undefined||N(x.data.sw,0,75)) && (x.data.bg===undefined||PIECE_COMP.includes(x.data.bg)) && (x.data.acc===undefined||x.data.acc==='held') && (x.data.bx===undefined||PIECE_COMP.concat(MORE_COMP).includes(x.data.bx)) && (x.data.tp===undefined||N(x.data.tp,30,320)) && (x.data.mt===undefined||(N(x.data.mt,1,8)&&x.data.mt*2%1===0)) && (x.data.ts===undefined||(Array.isArray(x.data.ts)&&x.data.ts.length===2&&N(x.data.ts[0],1,16)&&[2,4,8].includes(x.data.ts[1]))) && (x.data.who===undefined||Object.keys(COMP).includes(x.data.who)))
+    return (Array.isArray(list)?list:[]).filter(x=> x && str(x.name,120) && x.data && N(x.data.home,0,11) && x.data.home%1===0 && (x.data.k===undefined||x.data.k===null||(N(x.data.k,0,11)&&x.data.k%1===0)) && Array.isArray(x.data.steps) && x.data.steps.length>=1 && x.data.steps.length<=40 && x.data.steps.every(step) && (x.data.sw===undefined||N(x.data.sw,0,75)) && (x.data.bg===undefined||PIECE_COMP.includes(x.data.bg)) && (x.data.acc===undefined||x.data.acc==='held') && (x.data.bx===undefined||PIECE_COMP.concat(MORE_COMP).includes(x.data.bx)) && (x.data.tr===undefined||(N(x.data.tr,-24,0)&&x.data.tr%1===0)) && (x.data.tp===undefined||N(x.data.tp,30,320)) && (x.data.mt===undefined||(N(x.data.mt,1,8)&&x.data.mt*2%1===0)) && (x.data.ts===undefined||(Array.isArray(x.data.ts)&&x.data.ts.length===2&&N(x.data.ts[0],1,16)&&[2,4,8].includes(x.data.ts[1]))) && (x.data.who===undefined||Object.keys(COMP).includes(x.data.who)))
       .map(x=>({ id:/^p[a-z0-9]{4,12}$/.test(x.id)&&!saved.some(s=>s.id===x.id) ? x.id : 'p'+Math.random().toString(36).slice(2,10), name:x.name, data:x.data, sig:sigOf(x.data), ...setupOf(x) }));
   }
   // the tempo and timing a phrase was saved with
@@ -4790,7 +4791,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     e.preventDefault(); const {lo,hi}=range(), i=instrument();
     if(isLo) setRange(clamp(lo+step,i.lo,hi-MIN_SPAN),hi,true); else setRange(lo,clamp(hi+step,lo+MIN_SPAN,i.hi),true);
   }));
-  $('transposition').addEventListener('change', ()=>{
+  $('transposition').addEventListener('change', ()=>{ const f=S.src&&S.src.frozen; if(f&&f.tr!==undefined){ realize(); if(isPlaying) restartLoop(); else render(); }
     updateReadout(); updateVisibility(); saveSettings();
   });
   $('spelling').addEventListener('change', ()=>{ if(!isPlaying){ realize(); render(); } else { drawKey=''; updateReadout(); } saveSettings(); });
@@ -4912,8 +4913,8 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
       list.forEach(x=>{ if(!two(x)||saved.some(s=>s.sig===x.sig)) return; const k=tune(x), s=saved.find(s=>!two(s)&&s.name===x.name&&tune(s)===k); if(s){ s.data=x.data; s.sig=x.sig; fuller++; } });
       list.forEach(x=>{ if(!x.data.bg) return; const s=saved.find(s=>s.name===x.name&&!s.data.bg); if(s){ s.data=x.data; s.sig=x.sig; Object.assign(s,setupOf(x)); fuller++; } });
       list.forEach(x=>{ const s=saved.find(s=>s.sig===x.sig&&s.name===x.name); if(s&&(x.data.bg||x.data.acc)&&JSON.stringify(s.data)!==JSON.stringify(x.data)){ s.data=x.data; fuller++; } });      // same notes, better chords
-      const seq=x=> x.data.steps.map(t=>t.n.map(n=>n.m)).flat(), close=(p,q)=> p.length===q.length && p.filter((m,i)=>m===q[i]).length>=p.length*0.97;      // a corrected version of the same piece
-      list.forEach(x=>{ if(!(x.data.bg||x.data.acc)||saved.some(s=>s.sig===x.sig)) return; const s=saved.find(s=>s.name===x.name&&s.data.steps.length===x.data.steps.length&&s.data.steps[0].desc===x.data.steps[0].desc&&seq(x).length>40&&close(seq(s),seq(x))); if(s){ s.data=x.data; s.sig=x.sig; fuller++; } });
+      const seq=x=> x.data.steps.map(t=>t.n.map(n=>n.m)).flat(), close=(p,q)=>{ const M=Math.max(p.length,q.length); if(p.length===q.length&&p.filter((m,i)=>m===q[i]).length>=M*0.97) return true; if(M>4000) return false; let u=new Uint16Array(q.length+1); for(const m of p){ const v=new Uint16Array(q.length+1); for(let j=1;j<=q.length;j++) v[j]=m===q[j-1]?u[j-1]+1:Math.max(u[j],v[j-1]); u=v; } return u[q.length]>=M*0.7; };      // a corrected version of the same piece
+      list.forEach(x=>{ if(!(x.data.bg||x.data.acc)||saved.some(s=>s.sig===x.sig)) return; const s=saved.find(s=>s.name===x.name&&s.data.steps.length===x.data.steps.length&&s.data.steps[0].desc===x.data.steps[0].desc&&seq(x).length>12&&close(seq(s),seq(x))); if(s){ s.data=x.data; s.sig=x.sig; fuller++; } });
       const add=list.filter(x=> !saved.some(s=>s.sig===x.sig)); let filled=0;
       list.forEach(x=>{ const s=saved.find(s=>s.sig===x.sig); if(s && !s.bpm && x.bpm){ Object.assign(s,setupOf(x)); filled++; } });
       saved=saved.concat(add); storeSaved(); const one=list.length===1 ? saved.find(s=>s.sig===list[0].sig) : null; fillSaved(one&&one.id); reroll=true;

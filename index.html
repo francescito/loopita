@@ -507,6 +507,7 @@
         <div class="field" data-show="saved">
           <label for="savedPick">Practice</label>
           <select id="savedPick"></select>
+          <div class="hidden" id="setOne" style="margin-top:10px"><label for="setPick">Which set</label><select id="setPick"></select></div>
           <div class="hint" id="savedHint" aria-live="polite"></div>
         </div>
         <div class="field hidden" id="savedOne">
@@ -3565,7 +3566,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   function visit(i){
     const e=hist[i]; if(!e) return; hp=i;
-    if(mode()==='saved'&&multi(val('savedPick'))){ const g=sigOf(e.data), x=poolOf(val('savedPick')).find(s=>s.sig===g); if(x&&x.id!==savedNow){ savedNow=x.id; useSetup(x); syncLabels(); syncRamp(); saveSettings(); syncSavedPanel(); } } e.src=frozenSource(e.data); usePhrase(e.src);
+    if(mode()==='saved'&&multi(picked())){ const g=sigOf(e.data), x=poolOf(picked()).find(s=>s.sig===g); if(x&&x.id!==savedNow){ savedNow=x.id; useSetup(x); syncLabels(); syncRamp(); saveSettings(); syncSavedPanel(); } } e.src=frozenSource(e.data); usePhrase(e.src);
   }
   function usePhrase(src){
     sel=null; S.src=src; S.off=0; S.step=0; S.qual=null; realize(); S.mover=moving()?makeMover(src.home):null; S.next=S.mover?S.mover(0):null; rampReset();
@@ -3579,7 +3580,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   function tabSig(tab){
     const o=[val('root'),val('instrument'),val('lowNote'),val('highNote')], own=tab==='licks'||tab==='saved'||(tab==='melody:bold'&&on('matchRhythm'));
     if(!own) o.push(val('noteValue'),radio('feel'),val('variety'),on('mixedSwing')); if(tab.startsWith('melody')||tab==='licks') o.push(on('sustain'),on('rests')); else o.push(on('sustainRun'));
-    if(tab==='saved') o.push(val('savedPick'),saved.length,library.length); return o.join('|');
+    if(tab==='saved') o.push(picked(),saved.length,library.length); return o.join('|');
   }
   function switchTab(){
     if(isPlaying) return; const tab=tabNow(); if(tab===tabShown) return refresh();
@@ -3638,6 +3639,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   function storeSaved(){ try{ localStorage.setItem(SAVES,JSON.stringify(saved.map(x=>({ id:x.id, name:x.name, data:x.data, ...setupOf(x) })))); storageOk=true; }catch(e){ storageOk=false; } }
   function readSaved(){ try{ saved=cleanSaved(JSON.parse(localStorage.getItem(SAVES)||'[]')); }catch(e){ saved=[]; } }
+  const picked = () => { const v=val('savedPick'); return v==='set' ? val('setPick')||'order' : v; };      // what is chosen, a set included
   const multi = v => /^(shuffle|order|lib-shuffle|lib-order|set:.*)$/.test(v), ordered = v => /^(order|lib-order|set:.*)$/.test(v);
   // sets: the songs of one shared file, and files that only differ by a number at the end (suite 1, suite 2 …) as one long set
   function songSets(){
@@ -3652,21 +3654,23 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     return out;
   }
   const poolOf = v => { if(/^set:/.test(v)){ const s=songSets().find(s=>s.id===v); return s?s.list:[]; } return /^lib-/.test(v) ? library : pool(); };
-  const pieceNow = () => { const v=val('savedPick'); return pieceById(multi(v)?savedNow:v); };
-  const setEnds = () => { const v=val('savedPick'); if(mode()!=='saved'||!/^set:/.test(v)) return false; const P=poolOf(v); return P.length>0&&P[P.length-1].id===savedNow; };
+  const pieceNow = () => { const v=picked(); return pieceById(multi(v)?savedNow:v); };
+  const setEnds = () => { const v=picked(); if(mode()!=='saved'||!/^set:/.test(v)) return false; const P=poolOf(v); return P.length>0&&P[P.length-1].id===savedNow; };
   let setOver=false;
   function fillSaved(want){
-    const s=$('savedPick'), prev=want||s.value; own=saved.length&&library.length?'Yours':'All', show_=library.filter(x=> x.id===prev || !saved.some(y=>y.sig===x.sig)); s.innerHTML=''; addOpt(s,'shuffle',own+', shuffled'); addOpt(s,'order',own+', in order');
+    const s=$('savedPick'), prev=want||picked(); own=saved.length&&library.length?'Yours':'All', show_=library.filter(x=> x.id===prev || !saved.some(y=>y.sig===x.sig)); s.innerHTML=''; addOpt(s,'shuffle',own+', shuffled'); addOpt(s,'order',own+', in order');
     if(saved.length&&library.length){ addOpt(s,'lib-shuffle','Shared songs, shuffled'); addOpt(s,'lib-order','Shared songs, in order'); }
-    const sets=songSets(); if(sets.length){ const g=addGroup(s,'One set, in order'); sets.forEach(x=> addOpt(g,x.id,x.name+' ('+x.list.length+')')); }
+    const sets=songSets(), t=$('setPick'), old=t.value; if(sets.length) addOpt(s,'set','One set, in order');
+    t.innerHTML=''; sets.forEach(x=> addOpt(t,x.id,x.name+' ('+x.list.length+')')); t.value=old; if(t.selectedIndex<0&&sets.length) t.selectedIndex=0;
     if(saved.length){ const g=addGroup(s,library.length?'Yours':'One phrase'); saved.forEach(x=> addOpt(g,x.id,x.name)); }
     [...new Set(show_.map(x=>x.shelf))].forEach(t=>{ const g=addGroup(s,t); show_.filter(x=>x.shelf===t).forEach(x=> addOpt(g,x.id,x.name)); });
-    s.value=prev; if(s.selectedIndex<0) s.value='shuffle';
+    if(/^set:/.test(prev)&&sets.some(x=>x.id===prev)){ s.value='set'; t.value=prev; } else s.value=prev;
+    if(s.selectedIndex<0) s.value='shuffle'; show('setOne', s.value==='set');
   }
   // ---------- shared songs: every file in the songs folder beside this page, the same for every visitor ----------
   let library=[], libState='', libBad=[], libWant=null;
   const pieceById = id => saved.find(s=>s.id===id) || library.find(s=>s.id===id);
-  const shelf = () => library.filter(x=> x.id===val('savedPick') || !saved.some(s=>s.sig===x.sig));          // your own copy of a song stands in for the shared one
+  const shelf = () => library.filter(x=> x.id===picked() || !saved.some(s=>s.sig===x.sig));          // your own copy of a song stands in for the shared one
   const pool = () => saved.length ? saved : library;
   const LIB='loopita-songs', fileTitle=f=>{ const t=f.replace(/\.json$/i,'').replace(/[-_ ]loopita$/i,'').replace(/[-_]+/g,' ').trim(); return t.charAt(0).toUpperCase()+t.slice(1); };
   // On GitHub Pages the folder is listed by GitHub, so adding a file is enough. Anywhere else, songs/index.json holds the file names.
@@ -3695,8 +3699,8 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
       }));
       libState='ready';
     }catch(e){ libState=''; }                                       // offline or unreachable: look again next time the tab is opened
-    library=got.filter(Boolean).flat(); const back=libWant; fillSaved(back || (!saved.length&&library.length&&val('savedPick')==='shuffle' ? library[0].id : undefined)); libWant=null;
-    if(mode()==='saved'){ const x=pieceById(val('savedPick')); if(!isPlaying&&library.length){ reroll=true; savedBag=[]; if(x&&!back) useSetup(x); refresh(); } syncSavedPanel(); }
+    library=got.filter(Boolean).flat(); const back=libWant; fillSaved(back || (!saved.length&&library.length&&picked()==='shuffle' ? library[0].id : undefined)); libWant=null;
+    if(mode()==='saved'){ const x=pieceById(picked()); if(!isPlaying&&library.length){ reroll=true; savedBag=[]; if(x&&!back) useSetup(x); refresh(); } syncSavedPanel(); }
   }
   const heard = () => hist[hp] && hist[hp].data;
   function syncSave(){
@@ -3711,7 +3715,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   let savedBag=[], savedNow=null;
   function savedSource(){
-    const v=val('savedPick'), P=poolOf(v); let x=multi(v)?null:pieceById(v);
+    const v=picked(), P=poolOf(v); let x=multi(v)?null:pieceById(v);
     if(!P.length&&!x) return { error:libState==='loading' ? 'FETCHING SONGS…' : 'NOTHING HERE YET — PRESS “SAVE” ON A PHRASE YOU LIKE' };
     if(!x){ const was=savedNow;
       const now=P.findIndex(s=>s.id===savedNow);
@@ -3733,7 +3737,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   function syncSavedPanel(){
     syncTempoRow();
-    const v=val('savedPick'), many=multi(v), x=pieceNow(), lib=!!(x&&x.shelf); show('savedOne',!!x); document.querySelectorAll('#savedOne > label, #savedName').forEach(e=> e.classList.toggle('hidden',lib||many)); show('deleteBtn',!!x&&!lib&&!many); if(x && document.activeElement!==$('savedName')) $('savedName').value=x.name;
+    const v=picked(), many=multi(v), x=pieceNow(), lib=!!(x&&x.shelf); show('savedOne',!!x); document.querySelectorAll('#savedOne > label, #savedName').forEach(e=> e.classList.toggle('hidden',lib||many)); show('deleteBtn',!!x&&!lib&&!many); if(x && document.activeElement!==$('savedName')) $('savedName').value=x.name;
     $('deleteBtn').textContent='Delete'; $('backupBtn').disabled=!saved.length;
     $('savedHint').textContent = !storageOk ? 'This browser isn’t letting Loopita keep data, so back up before you close the page.' : libState==='loading' ? 'Fetching songs…' : lib ? 'A shared song. Press “Save” under the notes to keep your own copy.' : saved.length ? saved.length+(saved.length===1?' phrase':' phrases')+' of yours in this browser'+(library.length?', plus '+shelf().length+' shared.':'. Back them up before moving to a new version of the file.') : library.length ? library.length+' songs to practice. Press “Save” under the notes to keep a phrase here too.' : 'Press “Save” under the notes whenever a phrase is worth keeping. It will be waiting here.';
     if(many && x && storageOk && libState!=='loading'){
@@ -4888,14 +4892,14 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   // saved phrases
   document.querySelectorAll('[name=mode]').forEach(r=> r.addEventListener('change', ()=>{ if(mode()==='saved') loadLibrary(); }));
   $('saveBtn').addEventListener('click', toggleSave);
-  $('savedPick').addEventListener('change', ()=>{ reroll=true; savedBag=[]; setOver=false; if(ordered(val('savedPick'))) savedNow=null; useSetup(pieceById(val('savedPick'))); refresh(); });
+  ['savedPick','setPick'].forEach(id=> $(id).addEventListener('change', ()=>{ show('setOne',val('savedPick')==='set'); reroll=true; savedBag=[]; setOver=false; if(ordered(picked())) savedNow=null; useSetup(pieceById(picked())); refresh(); }));
   $('autoBpm').addEventListener('change', ()=>{ tempoSrc=null; if(!isPlaying&&on('autoBpm')) refresh(); else { playerTempo(); syncMatch(); saveSettings(); } });
   $('bpmUse').addEventListener('click', ()=>{ const R=PLAYER_R[currentPhrase&&currentPhrase.who||val('boldVoice')]; if(!R) return; $('bpm').value=R[2]; $('bpm').dispatchEvent(new Event('input')); });
   $('tempoUse').addEventListener('click', ()=>{ const x=pieceNow(); if(!x) return; $('bpm').value=x.bpm; $('bpm').dispatchEvent(new Event('input')); });
   $('tempoKeep').addEventListener('click', ()=>{ const x=saved.find(s=>s===pieceNow()); if(!x) return; Object.assign(x,setupNow()); storeSaved(); syncTempoRow(); });
   $('rangeFix').addEventListener('click', ()=>{ const f=currentPhrase.fit, was=isPlaying; if(!f) return; if(was) stopPractice(); setRange(f[0],f[1],true); if(was) startPractice(); });
-  $('savedName').addEventListener('change', ()=>{ const x=saved.find(s=>s.id===val('savedPick')), v=$('savedName').value.trim().slice(0,120); if(x && v){ x.name=v; storeSaved(); fillSaved(x.id); refresh(); } });
-  $('deleteBtn').addEventListener('click', ()=>{ const b=$('deleteBtn'); if(b.textContent==='Delete'){ b.textContent='Really delete?'; return; } saved=saved.filter(s=>s.id!==val('savedPick')); storeSaved(); fillSaved('shuffle'); reroll=true; refresh(); });
+  $('savedName').addEventListener('change', ()=>{ const x=saved.find(s=>s.id===picked()), v=$('savedName').value.trim().slice(0,120); if(x && v){ x.name=v; storeSaved(); fillSaved(x.id); refresh(); } });
+  $('deleteBtn').addEventListener('click', ()=>{ const b=$('deleteBtn'); if(b.textContent==='Delete'){ b.textContent='Really delete?'; return; } saved=saved.filter(s=>s.id!==picked()); storeSaved(); fillSaved('shuffle'); reroll=true; refresh(); });
   $('backupBtn').addEventListener('click', ()=>{
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify({ app:'loopita', version:1, saved:saved.map(x=>({ name:x.name, data:x.data, ...setupOf(x) })) })],{ type:'application/json' }));
     a.download='loopita-saved-phrases.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
@@ -4963,7 +4967,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   let rz=null; window.addEventListener('resize', ()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(isPlaying) drawKey=''; else { render(); if(sel) showPart(); } },120); });
 
   syncProgPick();
-  { let want; try{ want=JSON.parse(localStorage.getItem(STORE)).savedPick; }catch(e){} readSaved(); fillSaved(want); if(/^(g|set:|lib-)/.test(want||'')||(want==='order'&&!saved.length)) libWant=want; }
+  { let want; try{ const o=JSON.parse(localStorage.getItem(STORE)); want=o.savedPick==='set'?o.setPick:o.savedPick; }catch(e){} readSaved(); fillSaved(want); if(/^(g|set:|lib-)/.test(want||'')||(want==='order'&&!saved.length)) libWant=want; }
   refresh(); if(mode()==='saved') loadLibrary();
 })();
 </script>

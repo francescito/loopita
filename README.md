@@ -8,4 +8,3 @@ Every song file (`.json`) in this folder shows up in the **Library** tab of Loop
 
 New files can take a few minutes to appear. `index.json` is only used when the site is hosted somewhere other than GitHub Pages; there, list the file names in it by hand.
 
-The Bach cello suites come from the DCML Bach corpus (https://github.com/DCMLab/bach_solo), licensed CC BY-NC-SA 4.0 and arranged for Loopita.

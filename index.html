@@ -187,6 +187,7 @@
   .blind svg#staff{ height:104px; }
   .slot-num{ font-family:'IBM Plex Mono',monospace; font-size:11px; fill:var(--p-text); text-anchor:middle; }
   .sec-row{ margin-top:12px; } .sec-row button{ min-width:32px; text-align:center; } .part-row.sec-row button[aria-pressed=true]{ font-weight:700; background:var(--rose); border-color:var(--rose); color:#141414; }
+  .part-row.sec-row .sec-add{ border-style:dashed; margin-left:4px; } .sec-add + .sec-add{ margin-left:0; }
   .part-row button.quiet{ background:transparent; border-color:transparent; color:var(--p-text); text-decoration:underline; text-underline-offset:3px; padding-left:4px; padding-right:4px; }
   .why{ background:transparent; border:0; padding:4px 0; margin-top:8px; color:var(--p-text); font-size:0.78rem; text-decoration:underline; text-underline-offset:3px; }
   .bar-num{ font-family:'IBM Plex Mono',monospace; font-size:10px; fill:var(--p-text); }
@@ -766,7 +767,7 @@
         </div>
         <div class="field" id="compField">
           <label for="comp">Chord rhythm</label>
-          <select id="comp"><option value="match">Match the player</option><option value="held">Held chords</option><option value="swing">Swing: walking bass</option><option value="stride">Stride: low, then high</option><option value="rock">Rock strum</option><option value="rumba">Rumba strum</option><option value="broken">Broken chords</option><option value="waves">Slow waves</option></select>
+          <select id="comp"><option value="match">Match the player</option><option value="held">Held chords</option><option value="swing">Swing: walking bass</option><option value="stride">Stride: low, then high</option><option value="ballad">Ballad: slow two-beat</option><option value="modal">Modal: steady low note</option><option value="jazzwaltz">Jazz waltz (3/4)</option><option value="baroque">Baroque: bass line, light chords</option><option value="rock">Rock strum</option><option value="rumba">Rumba strum</option><option value="broken">Broken chords</option><option value="waves">Slow waves</option></select>
           <div class="hint" id="compHint"></div>
         </div>
         <div class="field" id="colourField">
@@ -1986,7 +1987,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     show('autoBpmRow',matching()); $('autoBpmHint').textContent = on('ramp') ? 'Paused while Speed up as I go is on.' : val('styleTempo')!=='bpm' ? 'Each new solo sets the BPM to that player’s tempo nearest '+val('styleTempo')+'.' : 'Each new solo sets the BPM: slow, medium or fast, as that player would.';
     { const o=$('styleTempo').options[0], t=autoTempo()?'A mix of tempos':'My BPM'; if(o.textContent!==t) o.textContent=t; }
     show('styleTempoRow',matching()); $('styleTempoHint').textContent = val('styleTempo')!=='bpm' ? (autoTempo() ? 'With Play at each player’s tempo on, this sets the BPM too. Turn that off to practice at your own speed.' : 'New solos are written in this style, at whatever BPM you practice.') : autoTempo() ? 'Slow, medium and fast solos take turns. Pick one tempo here to hear only that kind.' : on('ramp')&&num('rampTo')>num('bpm') ? 'New solos are written for '+num('rampTo')+' BPM, the tempo you’re working up to.' : 'New solos are written for '+num('bpm')+' BPM. To slow down a fast solo, pick a tempo here first.';
-    { const w=currentPhrase&&currentPhrase.who, s=val('comp'); $('compHint').textContent = s!=='match' ? '' : currentPhrase&&currentPhrase.comp ? 'This piece: '+(currentPhrase.comp!=='held'&&meterOf(currentPhrase.notes)===3&&pulseOf(currentPhrase.notes)===1?'a waltz, low note then two chords':COMP_TEXT[currentPhrase.comp])+'.' : w&&COMP[w] ? VOICES[w].name+': '+COMP_TEXT[compOf(currentPhrase)]+'.' : 'Solos get a rhythm in the player’s style. Everything else gets held chords.'; }
+    { const w=currentPhrase&&currentPhrase.who, s=val('comp'); $('compHint').textContent = s!=='match' ? '' : currentPhrase&&currentPhrase.comp ? (c=>'This piece: '+(c==='waltz'?'a waltz, low note then two chords':COMP_TEXT[c])+'.')(compIn(currentPhrase.comp,meterOf(currentPhrase.notes),pulseOf(currentPhrase.notes),meterOf(currentPhrase.notes)===4&&!currentPhrase.notes.ts,currentPhrase.comp==='held')) : w&&COMP[w] ? VOICES[w].name+': '+COMP_TEXT[compOf(currentPhrase)]+'.' : 'Solos get a rhythm in the player’s style. Everything else gets held chords.'; }
     const w=currentPhrase&&currentPhrase.who||val('boldVoice'), R=PLAYER_R[w], mt=matching(); $('matchHint').textContent=!mt?'Off: you choose the note value and timing.':R?VOICES[w].name+': '+(sw=>sw?(sw<61?'lightly swung':'swung'):'straight')(currentPhrase&&currentPhrase.swing!==undefined?currentPhrase.swing:R[1])+(R[0]===0.25?' sixteenth notes.':R[3]?' eighths with '+(lerp(R[3],R[4],clamp((styleBpm(currentPhrase&&currentPhrase.tempo)-90)/110,0,1))>0.2?'plenty of':'a few')+' sixteenths. ':' eighth notes.'):'Note value and swing follow whoever is playing.';
     show('bpmUse',!!(mt&&R&&!autoTempo()&&num('bpm')!==R[2])); if(R) $('bpmUse').textContent='Try '+R[2]+' BPM for '+VOICES[w].name;
   }
@@ -3477,6 +3478,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
       }
     } else if(!sel){ S.mover=null; S.next=null; }
     if(done && sel) S.k=0;                // stay on this phrase while a part is selected
+    else if(done&&setEnds()){ setOver=true; return false; }
     else if(done){ S.k=0; rampReset(); reroll=true; newSource(); realize(); if(!playable(currentPhrase)) return false; if((S.src.frozen||S.src)!==builtSrc) startBuild(); }
     else if(moved || S.src.steps>1) realize();
     return playable(currentPhrase);
@@ -3538,7 +3540,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   function frozenSource(data, name){
     return { steps:data.steps.length, home:data.home, parent:data.k===undefined?null:data.k, frozen:data, realize(key,step){
       const s=data.steps[step]||data.steps[0], notes=thawNotes(s.n,data.home,key), moved=key!==data.home; if(data.sw!==undefined) notes.swing=data.sw; withMeter(notes,data);
-      return { moved:notes.moved, fit:notes.fit, notes, loop:s.l?withMeter(thawNotes(s.l,data.home,key),data):notes, swing:data.sw, who:data.who, comp:data.bg||(data.acc==='held'?'held':undefined), tempo:data.tp, arp:!!s.arp, tonic:s.tonic?key:null, label:(name||s.label)+(moved?' · now in '+KEY_SHORT[key]:''), desc:moved&&/^Ringed/.test(s.desc)?'Ringed notes are the targets.':s.desc };
+      return { moved:notes.moved, fit:notes.fit, notes, loop:s.l?withMeter(thawNotes(s.l,data.home,key),data):notes, swing:data.sw, who:data.who, comp:data.bx||data.bg||(data.acc==='held'?'held':undefined), tempo:data.tp, arp:!!s.arp, tonic:s.tonic?key:null, label:(name||s.label)+(moved?' · now in '+KEY_SHORT[key]:''), desc:moved&&/^Ringed/.test(s.desc)?'Ringed notes are the targets.':s.desc };
     } };
   }
   // the picked part, written down as a phrase
@@ -3562,7 +3564,8 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     syncHistory();
   }
   function visit(i){
-    const e=hist[i]; if(!e) return; hp=i; e.src=frozenSource(e.data); usePhrase(e.src);
+    const e=hist[i]; if(!e) return; hp=i;
+    if(mode()==='saved'&&multi(val('savedPick'))){ const g=sigOf(e.data), x=poolOf(val('savedPick')).find(s=>s.sig===g); if(x&&x.id!==savedNow){ savedNow=x.id; useSetup(x); syncLabels(); syncRamp(); saveSettings(); syncSavedPanel(); } } e.src=frozenSource(e.data); usePhrase(e.src);
   }
   function usePhrase(src){
     sel=null; S.src=src; S.off=0; S.step=0; S.qual=null; realize(); S.mover=moving()?makeMover(src.home):null; S.next=S.mover?S.mover(0):null; rampReset();
@@ -3618,7 +3621,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     const chord=c=> Array.isArray(c) && N(c[0],0,11) && str(c[1],20) && Array.isArray(c[2]) && c[2].length<=8 && c[2].every(t=>Array.isArray(t)&&N(t[0],0,30)&&N(t[1],1,13)) && N(c[3],0,6);
     const note=x=> x && N(x.m,0,127) && x.m%1===0 && N(x.d,0.01,64) && Array.isArray(x.s) && N(x.s[0],0,6) && N(x.s[1],-1,1) && (x.r===undefined||(N(x.r,0,64)&&x.r<x.d)) && (x.p===undefined||N(x.p,0,64)) && (x.e===undefined||(x.e&&typeof x.e==='object'&&Object.keys(x.e).every(k=>/^[agkbswv]$/.test(k)&&N(x.e[k],0,2)))) && (x.h===undefined||(Array.isArray(x.h)&&N(x.h[0],0,x.m)&&x.h[0]%1===0&&N(x.h[1],0,6)&&x.h[1]%1===0&&N(x.h[2],-1,1)&&(x.h[3]===undefined||N(x.h[3],0,3)))) && (!x.c||chord(x.c)) && (!x.b||(Array.isArray(x.b)&&x.b.every(b=>Array.isArray(b)&&N(b[0],-64,64)&&chord(b[1]))));
     const step=s=> s && str(s.label,200) && str(s.desc,600) && Array.isArray(s.n) && s.n.length>1 && s.n.length<=1500 && s.n.every(note) && (!s.l || (Array.isArray(s.l)&&s.l.length>1&&s.l.length<=1500&&s.l.every(note)));
-    return (Array.isArray(list)?list:[]).filter(x=> x && str(x.name,120) && x.data && N(x.data.home,0,11) && x.data.home%1===0 && (x.data.k===undefined||x.data.k===null||(N(x.data.k,0,11)&&x.data.k%1===0)) && Array.isArray(x.data.steps) && x.data.steps.length>=1 && x.data.steps.length<=40 && x.data.steps.every(step) && (x.data.sw===undefined||N(x.data.sw,0,75)) && (x.data.bg===undefined||PIECE_COMP.includes(x.data.bg)) && (x.data.acc===undefined||x.data.acc==='held') && (x.data.tp===undefined||N(x.data.tp,30,320)) && (x.data.mt===undefined||(N(x.data.mt,1,8)&&x.data.mt*2%1===0)) && (x.data.ts===undefined||(Array.isArray(x.data.ts)&&x.data.ts.length===2&&N(x.data.ts[0],1,16)&&[2,4,8].includes(x.data.ts[1]))) && (x.data.who===undefined||Object.keys(COMP).includes(x.data.who)))
+    return (Array.isArray(list)?list:[]).filter(x=> x && str(x.name,120) && x.data && N(x.data.home,0,11) && x.data.home%1===0 && (x.data.k===undefined||x.data.k===null||(N(x.data.k,0,11)&&x.data.k%1===0)) && Array.isArray(x.data.steps) && x.data.steps.length>=1 && x.data.steps.length<=40 && x.data.steps.every(step) && (x.data.sw===undefined||N(x.data.sw,0,75)) && (x.data.bg===undefined||PIECE_COMP.includes(x.data.bg)) && (x.data.acc===undefined||x.data.acc==='held') && (x.data.bx===undefined||PIECE_COMP.concat(MORE_COMP).includes(x.data.bx)) && (x.data.tp===undefined||N(x.data.tp,30,320)) && (x.data.mt===undefined||(N(x.data.mt,1,8)&&x.data.mt*2%1===0)) && (x.data.ts===undefined||(Array.isArray(x.data.ts)&&x.data.ts.length===2&&N(x.data.ts[0],1,16)&&[2,4,8].includes(x.data.ts[1]))) && (x.data.who===undefined||Object.keys(COMP).includes(x.data.who)))
       .map(x=>({ id:/^p[a-z0-9]{4,12}$/.test(x.id)&&!saved.some(s=>s.id===x.id) ? x.id : 'p'+Math.random().toString(36).slice(2,10), name:x.name, data:x.data, sig:sigOf(x.data), ...setupOf(x) }));
   }
   // the tempo and timing a phrase was saved with
@@ -3635,8 +3638,27 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   function storeSaved(){ try{ localStorage.setItem(SAVES,JSON.stringify(saved.map(x=>({ id:x.id, name:x.name, data:x.data, ...setupOf(x) })))); storageOk=true; }catch(e){ storageOk=false; } }
   function readSaved(){ try{ saved=cleanSaved(JSON.parse(localStorage.getItem(SAVES)||'[]')); }catch(e){ saved=[]; } }
+  const multi = v => /^(shuffle|order|lib-shuffle|lib-order|set:.*)$/.test(v), ordered = v => /^(order|lib-order|set:.*)$/.test(v);
+  // sets: the songs of one shared file, and files that only differ by a number at the end (suite 1, suite 2 …) as one long set
+  function songSets(){
+    const out=[], plural=s=> /s$/i.test(s)?s:s+'s', by=(list,name)=>{ const m=new Map(); list.forEach(x=>{ const k=name(x); if(k){ if(!m.has(k)) m.set(k,[]); m.get(k).push(x); } }); return m; };
+    const add=(m,tag)=>{
+      const S=by([...m.keys()].map(k=>({ k, p:/^(.*\S)\s+(\d+)$/.exec(k) })).filter(x=>x.p), x=>x.p[1]), singles=new Map([...m].filter(([,l])=>l.length>1).map(([k,l])=>[k,{ id:'set:'+tag+k, name:k, list:l }]));
+      S.forEach((l,b)=>{ if(l.length<2) return; l.sort((x,y)=>x.p[2]-y.p[2]); out.push({ id:'set:'+tag+b+' *', name:plural(b)+' '+l[0].p[2]+' to '+l[l.length-1].p[2], list:l.flatMap(x=>m.get(x.k)) }); });
+      singles.forEach(x=>out.push(x));
+    };
+    add(by(library,x=>x.shelf),'');
+    const sigs=new Set(library.map(x=>x.sig)), mine=by(saved,x=>{ const p=/^(.+?): \d+\. /.exec(x.name); return p&&p[1]; }); [...mine].forEach(([k,l])=>{ if(l.every(x=>sigs.has(x.sig))) mine.delete(k); }); add(mine,'own ');
+    return out;
+  }
+  const poolOf = v => { if(/^set:/.test(v)){ const s=songSets().find(s=>s.id===v); return s?s.list:[]; } return /^lib-/.test(v) ? library : pool(); };
+  const pieceNow = () => { const v=val('savedPick'); return pieceById(multi(v)?savedNow:v); };
+  const setEnds = () => { const v=val('savedPick'); if(mode()!=='saved'||!/^set:/.test(v)) return false; const P=poolOf(v); return P.length>0&&P[P.length-1].id===savedNow; };
+  let setOver=false;
   function fillSaved(want){
     const s=$('savedPick'), prev=want||s.value; own=saved.length&&library.length?'Yours':'All', show_=library.filter(x=> x.id===prev || !saved.some(y=>y.sig===x.sig)); s.innerHTML=''; addOpt(s,'shuffle',own+', shuffled'); addOpt(s,'order',own+', in order');
+    if(saved.length&&library.length){ addOpt(s,'lib-shuffle','Shared songs, shuffled'); addOpt(s,'lib-order','Shared songs, in order'); }
+    const sets=songSets(); if(sets.length){ const g=addGroup(s,'One set, in order'); sets.forEach(x=> addOpt(g,x.id,x.name+' ('+x.list.length+')')); }
     if(saved.length){ const g=addGroup(s,library.length?'Yours':'One phrase'); saved.forEach(x=> addOpt(g,x.id,x.name)); }
     [...new Set(show_.map(x=>x.shelf))].forEach(t=>{ const g=addGroup(s,t); show_.filter(x=>x.shelf===t).forEach(x=> addOpt(g,x.id,x.name)); });
     s.value=prev; if(s.selectedIndex<0) s.value='shuffle';
@@ -3673,7 +3695,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
       }));
       libState='ready';
     }catch(e){ libState=''; }                                       // offline or unreachable: look again next time the tab is opened
-    library=got.filter(Boolean).flat(); const back=libWant; fillSaved(back || (!saved.length&&library.length&&!/^[gp]/.test(val('savedPick')) ? library[0].id : undefined)); libWant=null;
+    library=got.filter(Boolean).flat(); const back=libWant; fillSaved(back || (!saved.length&&library.length&&val('savedPick')==='shuffle' ? library[0].id : undefined)); libWant=null;
     if(mode()==='saved'){ const x=pieceById(val('savedPick')); if(!isPlaying&&library.length){ reroll=true; savedBag=[]; if(x&&!back) useSetup(x); refresh(); } syncSavedPanel(); }
   }
   const heard = () => hist[hp] && hist[hp].data;
@@ -3689,18 +3711,19 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   let savedBag=[], savedNow=null;
   function savedSource(){
-    if(!pool().length) return { error:libState==='loading' ? 'FETCHING SONGS…' : 'NOTHING HERE YET — PRESS “SAVE” ON A PHRASE YOU LIKE' };
-    const v=val('savedPick'), P=pool(); let x=pieceById(v);
-    if(!x){
+    const v=val('savedPick'), P=poolOf(v); let x=multi(v)?null:pieceById(v);
+    if(!P.length&&!x) return { error:libState==='loading' ? 'FETCHING SONGS…' : 'NOTHING HERE YET — PRESS “SAVE” ON A PHRASE YOU LIKE' };
+    if(!x){ const was=savedNow;
       const now=P.findIndex(s=>s.id===savedNow);
-      if(!reroll && now>=0) x=saved[now];
-      else if(v==='order') x=saved[(now+1)%P.length];
+      if(!reroll && now>=0) x=P[now];
+      else if(ordered(v)) x=P[(now+1)%P.length];
       else { savedBag=savedBag.filter(id=>P.some(s=>s.id===id)); if(!savedBag.length) savedBag=shuffled(P.map(s=>s.id),Math.random); if(savedBag[0]===savedNow && P.length>1) savedBag.push(savedBag.shift()); const id=savedBag.shift(); x=P.find(s=>s.id===id); }
+      savedNow=x.id; if(reroll||was!==x.id){ useSetup(x); rampReset(); syncLabels(); syncRamp(); saveSettings(); } syncSavedPanel();      // every song at its own tempo
     }
     savedNow=x.id; return frozenSource(x.data,x.name);
   }
   function syncTempoRow(){
-    const x=pieceById(val('savedPick')), now=num('bpm'); if(!x) return; const same=x.bpm===now, mine=!x.shelf;
+    const x=pieceNow(), now=num('bpm'); if(!x) return; const same=x.bpm===now, mine=!x.shelf;
     $('tempoText').textContent = x.bpm ? (mine?'Saved at ':'Set at ')+x.bpm+' BPM'+(x.swing?', swung':'')+'.' : 'No tempo saved with it yet.'; show('tempoUse',!!x.bpm&&!same); $('tempoUse').textContent='Use '+x.bpm; show('tempoKeep',mine&&!same); $('tempoKeep').textContent=x.bpm?'Save '+now+' instead':'Save '+now+' BPM';
   }
   // notes that had to jump an octave to stay inside the range
@@ -3710,9 +3733,13 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   }
   function syncSavedPanel(){
     syncTempoRow();
-    const x=pieceById(val('savedPick')), lib=!!(x&&x.shelf); show('savedOne',!!x); document.querySelectorAll('#savedOne > label, #savedName').forEach(e=> e.classList.toggle('hidden',lib)); show('deleteBtn',!lib); if(x && document.activeElement!==$('savedName')) $('savedName').value=x.name;
+    const v=val('savedPick'), many=multi(v), x=pieceNow(), lib=!!(x&&x.shelf); show('savedOne',!!x); document.querySelectorAll('#savedOne > label, #savedName').forEach(e=> e.classList.toggle('hidden',lib||many)); show('deleteBtn',!!x&&!lib&&!many); if(x && document.activeElement!==$('savedName')) $('savedName').value=x.name;
     $('deleteBtn').textContent='Delete'; $('backupBtn').disabled=!saved.length;
     $('savedHint').textContent = !storageOk ? 'This browser isn’t letting Loopita keep data, so back up before you close the page.' : libState==='loading' ? 'Fetching songs…' : lib ? 'A shared song. Press “Save” under the notes to keep your own copy.' : saved.length ? saved.length+(saved.length===1?' phrase':' phrases')+' of yours in this browser'+(library.length?', plus '+shelf().length+' shared.':'. Back them up before moving to a new version of the file.') : library.length ? library.length+' songs to practice. Press “Save” under the notes to keep a phrase here too.' : 'Press “Save” under the notes whenever a phrase is worth keeping. It will be waiting here.';
+    if(many && x && storageOk && libState!=='loading'){
+      const P=poolOf(v), n=P.findIndex(s=>s.id===x.id)+1, t=repsTotal(), go=ordered(v)?'the next':'another';
+      $('savedHint').textContent=(ordered(v)?'Song '+n+' of '+P.length+': ':'Now: ')+x.name+'. '+(t===Infinity ? 'Repetitions is at ∞, so press New phrase for '+go+'.' : !on('autoAdvance') ? '“'+$('autoText').textContent+'” is off, so practice stops after each song.' : 'Plays '+(t===1?'once':t+' times')+', then '+(setEnds()?'the set is done.':go+'.')+(t>1&&ordered(v)?' Set Repetitions to 1 to play straight through.':''));
+    }
     if(libBad.length && libState!=='loading') $('savedHint').textContent+=' Couldn’t read: '+libBad.slice(0,3).join(', ')+(libBad.length>3?'…':'')+'.';
   }
 
@@ -3771,6 +3798,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     return seq;
   }
   let partKey='', secKey='';
+  const secAdd=[0,1].map(k=>{ const b=document.createElement('button'); b.type='button'; b.className='sec-add hidden'; b.addEventListener('click',()=> setPart({ bars:[+b.dataset.f,+b.dataset.t] })); return b; });      // joins the section before, or the one after
   function drawPartRow(n){
     const notes=shownNotes(), p=partOf(n), ok=n>2, B=barsOf(notes), bars=byBars(B), built=isPlaying && shownRep && shownRep.built, count=B.nb-B.pick;
     const key=[n,p&&p.a,p&&p.b,p&&p.bars,bars,built,moving(),!!sel,saved.length,B.nb,curKey(),!!drag].join('|')+(currentPhrase.label||'');
@@ -3788,8 +3816,11 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   function drawSections(B, p, built){
     const size=B.nb-B.pick>104?8:4, m=Math.ceil((B.nb-B.pick)/size), has=B.nb-B.pick>=8 && m<=26, key=has?B.nb+'|'+B.pick:'';
     show('secRow',has); const box=$('secRow');
-    if(key!==secKey){ secKey=key; box.querySelectorAll('button').forEach(b=>b.remove()); if(has) for(let i=0;i<m;i++){ const f=B.pick+i*size, t=Math.min(B.nb-1,f+size-1), b=document.createElement('button'); b.type='button'; b.dataset.f=f; b.dataset.t=t; b.textContent=String.fromCharCode(65+i); b.title='Loop '+barText(B,f,t); b.setAttribute('aria-label',b.title); b.addEventListener('click', ()=> setPart(sel&&sel.bars&&sel.bars[0]===f&&sel.bars[1]===t ? null : { bars:[f,t] })); box.appendChild(b); } }
-    if(has) box.querySelectorAll('button').forEach(b=> b.setAttribute('aria-pressed', !!(sel&&sel.bars&&sel.bars[0]===+b.dataset.f&&sel.bars[1]===+b.dataset.t)));
+    if(key!==secKey){ secKey=key; box.querySelectorAll('button').forEach(b=>b.remove()); if(has) box.append(...secAdd); if(has) for(let i=0;i<m;i++){ const f=B.pick+i*size, t=Math.min(B.nb-1,f+size-1), b=document.createElement('button'); b.type='button'; b.dataset.f=f; b.dataset.t=t; b.textContent=String.fromCharCode(65+i); b.title='Loop '+barText(B,f,t)+(m>1?' (Shift-click to add)':''); b.setAttribute('aria-label','Section '+b.textContent+': loop '+barText(B,f,t)); b.addEventListener('click', e=>{ const s=sel&&sel.bars; setPart(e.shiftKey&&s ? { bars:[Math.min(s[0],f),Math.max(s[1],t)] } : s&&s[0]===f&&s[1]===t ? null : { bars:[f,t] }); }); box.insertBefore(b,secAdd[0]); } }
+    if(!has) return;
+    const L=[...box.querySelectorAll('button:not(.sec-add)')], s=sel&&sel.bars, i0=s?L.findIndex(b=>+b.dataset.f===s[0]):-1, i1=s?L.findIndex(b=>+b.dataset.t===s[1]):-1, whole=i0>=0&&i1>=i0;
+    L.forEach((b,i)=> b.setAttribute('aria-pressed',whole&&i>=i0&&i<=i1));
+    secAdd.forEach((b,k)=>{ const j=k?i1+1:i0-1, o=whole&&!built&&L[j]; b.classList.toggle('hidden',!o); if(!o) return; const f=k?s[0]:+o.dataset.f, t=k?+o.dataset.t:s[1]; b.dataset.f=f; b.dataset.t=t; b.textContent='+ '+o.textContent; b.title='Add section '+o.textContent+': loop '+barText(B,f,t); b.setAttribute('aria-label',b.title); });
   }
   // ---------- build up: loop the first bar, then the first two, and so on ----------
   let build=null, builtSrc=null;                                   // build = { f, to, cur, n } while it is still growing
@@ -4436,22 +4467,51 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     [o,o2].forEach(x=>{ x.start(t); x.stop(end+rel*6); live.add(x); }); o.onended=()=>{ live.delete(o); live.delete(o2); g.disconnect(); };
   }
   // ---------- backing with a pulse: a bass part and a chord rhythm in the manner of each player ----------
-  const COMP={ trane:'drive', miles:'cool', duke:'stride', jimi:'rock', wes:'swing', evans:'float', bach:'steps', chopin:'broken', debussy:'waves', paco:'rumba', monk:'sparse' }, PIECE_COMP=['swing','drive','cool','float','stride','rock','rumba','steps','broken','waves','strum','soft','riff','blues'];
-  const COMP_TEXT={ swing:'walking bass and short chords', drive:'driving bass and ringing chords', cool:'walking bass, few chords', float:'loose bass, chords off the beat', stride:'low notes, then chords, in turn', sparse:'low notes with odd, sudden chords', rock:'strummed chords with a backbeat', rumba:'rumba strumming', steps:'a bass line in steps, light chords', broken:'chords broken into rolling notes', waves:'slow waves over a held low note', strum:'strummed guitar, with the bass leading into each chord', soft:'a soft strum over an easy bass', riff:'driving bass with chords on the backbeat', blues:'a slow blues shuffle', held:'held chords' };
+  const COMP={ trane:'drive', miles:'cool', duke:'stride', jimi:'rock', wes:'swing', evans:'float', bach:'steps', chopin:'broken', debussy:'waves', paco:'rumba', monk:'sparse' }, PIECE_COMP=['swing','drive','cool','float','stride','rock','rumba','steps','broken','waves','strum','soft','riff','blues'], MORE_COMP=['baroque','ballad','modal','jazzwaltz'];
+  const COMP_TEXT={ baroque:'a bass line with light chords', ballad:'two slow bass notes to the bar, soft chords', modal:'a steady low note, chords that come and go', jazzwaltz:'a light, swinging waltz', swing:'walking bass and short chords', drive:'driving bass and ringing chords', cool:'walking bass, few chords', float:'loose bass, chords off the beat', stride:'low notes, then chords, in turn', sparse:'low notes with odd, sudden chords', rock:'strummed chords with a backbeat', rumba:'rumba strumming', steps:'a bass line in steps, light chords', broken:'chords broken into rolling notes', waves:'slow waves over a held low note', strum:'strummed guitar, with the bass leading into each chord', soft:'a soft strum over an easy bass', riff:'driving bass with chords on the backbeat', blues:'a slow blues shuffle', held:'held chords' };
   const compOf = ph => ph.comp ? ph.comp : ph.tempo&&ph.tempo<86&&['swing','drive','cool'].includes(COMP[ph.who]) ? 'float' : COMP[ph.who]||'held';
+  function compIn(picked, M, step, plain, still){
+    if(picked==='baroque') return 'baroque';
+    if(step===1.5) return picked==='blues'&&M%3===0 ? 'blues' : 'held';
+    if(picked==='blues') return 'swing';
+    if(!plain&&M!==3&&M!==2||step!==1) return 'held';
+    if(M===3) return ['jazzwaltz','ballad','modal'].includes(picked) ? 'jazzwaltz' : !still ? 'waltz' : picked;
+    return picked==='jazzwaltz' ? 'swing' : picked;
+  }
   const compFor = ph => ph.arp ? 'held' : val('comp')!=='match' ? val('comp') : compOf(ph);
   // bed = chords [{at,ch}] from beat `from` for `len` beats; off = where in the bar the part begins. Returns { at, dur, ... } in beats.
-  function compPart(style, bed, from, len, off){
+  function compPart(style, bed, from, len, off, meter, pulse){
     const out=[], stop=from+len, E=1e-6, idx=x=>{ let i=0; bed.forEach((b,k)=>{ if(b.at<=x+E) i=k; }); return i; }, endOf=i=>i+1<bed.length?bed[i+1].at:stop, begin=bed[0].at;
-    const put=(x,d,what,lv,o)=>{ const early=what==='c'&&Math.abs((((x-from+off)%1)+1)%1-0.5)<E&&x+0.5<stop-E&&idx(x+0.5)!==idx(x), i=idx(early?x+0.5:x); d=Math.min(d,endOf(i)-x); if(d>0.05) out.push({ at:x, dur:d, what, ch:bed[i].ch, lv, ...o }); };
-    const PAT={ swing:[[0,1.5],[1.5],[1.5,3.5],[0.5,2],[1,2.5],[0,2.5],[2.5,3.5],[0,1.5,3]], drive:[[0,1.5],[1.5],[0.5],[1.5,3],[0,2.5],[3.5]], cool:[[1.5],[3.5],[],[2,2.5],[0,0.5],[2.5]], float:[[0.5,2.5],[1.5],[0,2.5],[1.5,3.5],[0.5]], sparse:[[1],[1.5,3],[3.5],[],[1,2.5],[2.5]], rock:[[1,2.5,3],[0.5,1,3],[1,1.5,3],[1,3,3.5]] };
+    const put=(x,d,what,lv,o)=>{ const early=what==='c'&&style!=='baroque'&&Math.abs((((x-from+off)%1)+1)%1-0.5)<E&&x+0.5<stop-E&&idx(x+0.5)!==idx(x), i=idx(early?x+0.5:x); d=Math.min(d,endOf(i)-x); if(d>0.05) out.push({ at:x, dur:d, what, ch:bed[i].ch, lv, ...o }); };
+    const PAT={ swing:[[0,1.5],[1.5],[1.5,3.5],[0.5,2],[1,2.5],[0,2.5],[2.5,3.5],[0,1.5,3]], drive:[[0,1.5],[1.5],[0.5],[1.5,3],[0,2.5],[3.5]], cool:[[1.5],[3.5],[],[2,2.5],[0,0.5],[2.5]], float:[[0.5,2.5],[1.5],[0,2.5],[1.5,3.5],[0.5]], sparse:[[1],[1.5,3],[3.5],[],[1,2.5],[2.5]], ballad:[[1],[1,3],[1.5],[1,2.5],[3]], jazzwaltz:[[1.5],[1,2.5],[0.5],[1],[1.5,2.5]], rock:[[1,2.5,3],[0.5,1,3],[1,1.5,3],[1,3,3.5]] };
     let pat=[], k=-1;
     for(let q=0;begin+q/4<stop-E;q++){                 // walk along in sixteenths
-      const x=begin+q/4, BM=style==='waltz'?3:style==='blues'?6:4, b=(((x-from+off)%BM)+BM)%BM, i=idx(x), since=x-bed[i].at, whole=Math.abs(b%1)<E, left=endOf(i)-x;
+      const x=begin+q/4, BM=style==='waltz'||style==='jazzwaltz'?3:style==='blues'?6:style==='baroque'?meter:4, b=(((x-from+off)%BM)+BM)%BM, i=idx(x), since=x-bed[i].at, whole=Math.abs(b%1)<E, left=endOf(i)-x;
       if(b<E||k<0){ const o=PAT[style]; if(o){ let n=Math.floor(Math.random()*o.length); if(n===k) n=(n+1)%o.length; k=n; pat=o[n]; } else k=0; }
       const hit=pat.some(p=>Math.abs(p-b)<E), fresh=since<E, still=endOf(i)-bed[i].at>=8;
       const walk=lv=>{ if(whole) put(x,0.94,'w',lv,{ k:Math.round(since), to:left<=1+E&&i+1<bed.length?bed[i+1].ch:null }); };
-      if(style==='waltz'){ if(whole){ if(b<E||fresh) put(x,0.95,'b',0.2,{ fifth:!fresh&&Math.round(since/3)%2===1 }); else put(x,0.55,'c',Math.abs(b-1)<E?0.15:0.13); } }   // oom-pah-pah
+      if(style==='baroque'){                               // the root when the harmony turns, a walk between, a quiet chord on top
+        const P=pulse===0.5?meter:pulse, on=Math.abs(b/P-Math.round(b/P))<E, strong=b<E||(meter>=4&&Math.abs(b-meter/2)<E);
+        if(fresh) put(x,Math.min(P*2,BM),'b',0.17); else if(on) put(x,P*0.96,'w',b<E?0.14:0.1,{ k:Math.max(1,Math.round(since/P)), to:null });
+        if(fresh||strong) put(x,Math.min(BM,3),'c',fresh?0.085:0.06,{ roll:0.022 });
+      }
+      else if(style==='ballad'){                           // two to the bar
+        if(fresh||b<E) put(x,1.9,'b',0.17); else if(Math.abs(b-2)<E) put(x,1.3,'b',0.13,{ fifth:true });
+        if(whole&&Math.abs(b-3)<E&&left<=1+E&&i+1<bed.length&&bed[i+1].ch.root!==bed[i].ch.root) put(x+0.5,0.45,'a',0.1,{ to:bed[i+1].ch });
+        if(hit||(fresh&&left<1.5)) put(x,1.9,'c',0.12,{ roll:0.03 });
+      }
+      else if(style==='modal'){                            // the floor stays still; on a long chord the harmony drifts a step up and back
+        const n=Math.floor((since+E)/4), drift=endOf(i)-bed[i].at>=8-E&&still3(bed[i].ch), r=n%4;
+        if(fresh||b<E) put(x,2.9,'b',0.18); else if(Math.abs(b-3)<E) put(x,0.9,'b',0.12,{ fifth:n%2===1 });
+        if(fresh||(r===2&&b<E)) put(x,3.4,'c',0.12,{ roll:0.02 });
+        else if(r===1&&Math.abs(b-1)<E) put(x,1.4,'c',0.13,{ up:drift?2:0 }); else if(r===1&&Math.abs(b-2.5)<E) put(x,1.5,'c',0.14);
+        else if(r===3&&Math.abs(b-2.5)<E) put(x,1.4,'c',0.11,{ up:drift?2:0 });
+      }
+      else if(style==='jazzwaltz'){
+        const walkBar=k%3===2; if(fresh||b<E) put(x,walkBar?0.94:2.1,'b',0.18); else if(whole&&(walkBar||Math.abs(b-2)<E)) put(x,0.94,'w',walkBar?0.15:0.12,{ k:Math.max(1,Math.round(since)), to:left<=1+E&&i+1<bed.length?bed[i+1].ch:null });
+        if(hit) put(x,b%1>E?1.1:0.7,'c',0.14,{ roll:0.012 });
+      }
+      else if(style==='waltz'){ if(whole){ if(b<E||fresh) put(x,0.95,'b',0.2,{ fifth:!fresh&&Math.round(since/3)%2===1 }); else put(x,0.55,'c',Math.abs(b-1)<E?0.15:0.13); } }   // oom-pah-pah
       else if(style==='strum'||style==='soft'){ const h=b%2, nx=i+1<bed.length&&left<=0.25+E&&bed[i+1].ch.root!==bed[i].ch.root, soft=style==='soft', on=p=>Math.abs(h-p)<E;   // two beats at a time
         if(on(0)||fresh) put(x,soft?0.45:1.2,'b',0.2); else if(soft&&on(0.5)) put(x,0.35,'b',0.14); else if(on(1.5)) put(x,nx?0.24:0.42,'b',0.18); if(nx) put(x,0.24,'a',0.18,{ to:bed[i+1].ch });
         if(on(1)) put(x,0.48,'c',soft?0.15:0.2,{ roll:0.012 }); else if(on(0)&&(soft||b>=2||fresh)) put(x,soft?0.9:0.7,'c',0.13,{ roll:0.014 }); else if(on(1.5)) put(x,0.22,'c',0.1,{ roll:-0.007 }); else if(on(1.75)&&!soft) put(x,0.2,'c',0.09,{ roll:0.008 }); }
@@ -4472,6 +4532,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     }
     return out;
   }
+  const still3 = ch => ch.tones.some(t=>t.iv%12===3) && ch.tones.some(t=>t.iv%12===10) && ch.tones.some(t=>t.iv%12===7);      // minor seventh: the chord a step up belongs to the same scale
   let lastBass=null, bassDir=1, heldKey='', heldV=null;
   // a plucked version of the pad: speaks at once and fades
   function playPluck(ctx, midi, t, dur, level, low){
@@ -4493,7 +4554,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     else if(x.what==='d'){ playPluck(ctx,bass,t,e.dur,x.lv,true); playPluck(ctx,bass+x.iv,t,e.dur,x.lv*0.72,true); }              // root with the 5th, 6th or 7th
     else if(x.what==='a'){ const g=43+pc(x.to.root+tr-43); playPluck(ctx,g-1,t,e.dur,x.lv,true); }                                // a half step below the next root
     else if(x.what==='n'){ const L=v.concat(v.map(z=>z+12)); playPluck(ctx,L[Math.min(x.n,L.length-1)],t,e.dur,x.lv,false); }
-    else { const c=x.few&&v.length>2?v.slice(-2):v, r=x.roll||0; (r<0?[...c].reverse():c).forEach((m,i)=> playPluck(ctx,m,t+i*Math.abs(r),e.dur,x.lv/Math.sqrt(c.length),false)); }
+    else { const c=x.few&&v.length>2?v.slice(-2):v, r=x.roll||0; (r<0?[...c].reverse():c).forEach((m,i)=> playPluck(ctx,m+(x.up||0),t+i*Math.abs(r),e.dur,x.lv/Math.sqrt(c.length),false)); }
   }
   // Chord colour: the notes to sound for a chord. info = { arp, key, solo } from the phrase it belongs to.
   function colourTones(ch, info){
@@ -4542,8 +4603,8 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
     const M=meterOf(notes), plain=M===4&&!notes.ts, step=pulseOf(notes), beat0=Math.ceil(beatPos-1e-4); for(let k=beat0; k<endPos-1e-4; k+=step) queue.push({ t:start+at(k), beat:plain?k:Math.round(((k-beat0)%M)/step), waltz:!plain });
     // backing: the same chords run again under the echo half
     const half=b-beatPos, laps=echo?2:1, info={ arp:!!ph.arp, key:ph.notes.sigKey, solo:bed.length===1 ? new Set(ph.notes.map(n=>pc(n.midi))) : null };
-    const picked=bed.length?compFor(ph):'held', style=step===1.5?(picked==='blues'&&M%3===0?'blues':'held'):picked==='blues'?'swing':!plain&&M!==3&&M!==2||step!==1?'held':M===3&&(picked!=='held'||val('comp')==='match')&&bed.length&&!(ph.comp==='held'&&val('comp')==='match')?'waltz':picked, offBar=part&&!part.bars?barsOf(notes).on[part.a]%M:0;
-    if(style!=='held') for(let lap=0;lap<laps;lap++) compPart(style,bed,beatPos,half,offBar).forEach(x=>{ const a=x.at+lap*half; queue.push({ t:start+lean(a), comp:x, info, dur:lean(a+x.dur)-lean(a) }); });
+    const picked=bed.length?compFor(ph):'held', style=!bed.length?'held':compIn(picked,M,step,plain,picked==='held'&&(ph.comp==='held'||val('comp')!=='match')), offBar=part&&!part.bars?barsOf(notes).on[part.a]%M:0;
+    if(style!=='held') for(let lap=0;lap<laps;lap++) compPart(style,bed,beatPos,half,offBar,M,step).forEach(x=>{ const a=x.at+lap*half; queue.push({ t:start+lean(a), comp:x, info, dur:lean(a+x.dur)-lean(a) }); });
     else for(let lap=0;lap<laps;lap++) bed.forEach((x,i)=>{ const a=x.at+lap*half, z=(i+1<bed.length?bed[i+1].at:b)+lap*half; if(z-a>1e-3) queue.push({ t:start+at(a), pad:x.ch, info, dur:at(z)-at(a) }); });
     if(ph.tonic!==null && ph.tonic!==undefined) queue.push({ t:start, drone:ph.tonic, fifth:!bed.length || !bed[0].ch.tones.some(t=>t.iv===6||t.iv===8), dur:total });
     queue.sort((x,y)=> x.t-y.t);
@@ -4573,7 +4634,8 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
         else if(e.count || on('click')){ const m=val('clickBeats'), k=e.beat; if(e.count || m!=='24' || k%2===1) playClick(audioCtx,t, e.count ? k===0 : m==='24' ? false : e.waltz ? +m>0 && k===0 : +m>0 && k%+m===0); } }
       if(ended){ if(now>=lastEnd) stopPractice(); return; }
       if(lastEnd-now>=(byLine(currentPhrase.who)?Math.max(look+0.05,0.9):look+0.05)) return;   // a phrase needs a moment to be recorded
-      if(!advance()){ ended=true; return; }
+      let more=false; try{ more=advance(); }catch(e){ console.error(e); }      // never leave practice “running” in silence
+      if(!more){ ended=true; return; }
       queueRep();
     }
   }
@@ -4631,6 +4693,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   document.addEventListener('visibilitychange', keepAwake);
   let waiting=false;
   function startPractice(){
+    if(setOver){ setOver=false; if(setEnds()){ reroll=true; newSource(); realize(); render(); } }      // the set was finished: from the top
     if(!playable(currentPhrase)||waiting) return;
     ensureCtx(); const w=readySound();
     if(w){ waiting=true; statusText.textContent='GETTING THE SOUND READY'; const go=()=>{ if(!waiting) return; waiting=false; startPractice2(); }; w.then(go); setTimeout(go,2500); return; }
@@ -4731,7 +4794,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   // rhythm / practice / key changes that can be changed while playing
   ['swingAmt','bpm'].forEach(id=> $(id).addEventListener('change', saveSettings));
   $('echo').addEventListener('change', ()=>{ if(!isPlaying) render(); saveSettings(); });
-  ['repetitions','autoAdvance','moveEvery'].forEach(id=> $(id).addEventListener('input', ()=>{ syncLabels(); updateScaleHint(); updateMoveReadout(); if(!isPlaying) drawRepDots(-1); saveSettings(); }));
+  ['repetitions','autoAdvance','moveEvery'].forEach(id=> $(id).addEventListener('input', ()=>{ syncLabels(); if(mode()==='saved') syncSavedPanel(); updateScaleHint(); updateMoveReadout(); if(!isPlaying) drawRepDots(-1); saveSettings(); }));
   const moveChanged=()=>{
     if(!isPlaying) resetMovement();
     else if(moving()){ S.mover=makeMover(S.src.home||0); S.next=S.mover(S.off); S.roundsSinceMove=0; }
@@ -4825,11 +4888,11 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   // saved phrases
   document.querySelectorAll('[name=mode]').forEach(r=> r.addEventListener('change', ()=>{ if(mode()==='saved') loadLibrary(); }));
   $('saveBtn').addEventListener('click', toggleSave);
-  $('savedPick').addEventListener('change', ()=>{ reroll=true; savedBag=[]; useSetup(pieceById(val('savedPick'))); refresh(); });
+  $('savedPick').addEventListener('change', ()=>{ reroll=true; savedBag=[]; setOver=false; if(ordered(val('savedPick'))) savedNow=null; useSetup(pieceById(val('savedPick'))); refresh(); });
   $('autoBpm').addEventListener('change', ()=>{ tempoSrc=null; if(!isPlaying&&on('autoBpm')) refresh(); else { playerTempo(); syncMatch(); saveSettings(); } });
   $('bpmUse').addEventListener('click', ()=>{ const R=PLAYER_R[currentPhrase&&currentPhrase.who||val('boldVoice')]; if(!R) return; $('bpm').value=R[2]; $('bpm').dispatchEvent(new Event('input')); });
-  $('tempoUse').addEventListener('click', ()=>{ const x=pieceById(val('savedPick')); if(!x) return; $('bpm').value=x.bpm; $('bpm').dispatchEvent(new Event('input')); });
-  $('tempoKeep').addEventListener('click', ()=>{ const x=saved.find(s=>s.id===val('savedPick')); if(!x) return; Object.assign(x,setupNow()); storeSaved(); syncTempoRow(); });
+  $('tempoUse').addEventListener('click', ()=>{ const x=pieceNow(); if(!x) return; $('bpm').value=x.bpm; $('bpm').dispatchEvent(new Event('input')); });
+  $('tempoKeep').addEventListener('click', ()=>{ const x=saved.find(s=>s===pieceNow()); if(!x) return; Object.assign(x,setupNow()); storeSaved(); syncTempoRow(); });
   $('rangeFix').addEventListener('click', ()=>{ const f=currentPhrase.fit, was=isPlaying; if(!f) return; if(was) stopPractice(); setRange(f[0],f[1],true); if(was) startPractice(); });
   $('savedName').addEventListener('change', ()=>{ const x=saved.find(s=>s.id===val('savedPick')), v=$('savedName').value.trim().slice(0,120); if(x && v){ x.name=v; storeSaved(); fillSaved(x.id); refresh(); } });
   $('deleteBtn').addEventListener('click', ()=>{ const b=$('deleteBtn'); if(b.textContent==='Delete'){ b.textContent='Really delete?'; return; } saved=saved.filter(s=>s.id!==val('savedPick')); storeSaved(); fillSaved('shuffle'); reroll=true; refresh(); });
@@ -4900,7 +4963,7 @@ function ampStep(p, gainKnob) { // 4x oversampled valve-style stages
   let rz=null; window.addEventListener('resize', ()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(isPlaying) drawKey=''; else { render(); if(sel) showPart(); } },120); });
 
   syncProgPick();
-  { let want; try{ want=JSON.parse(localStorage.getItem(STORE)).savedPick; }catch(e){} readSaved(); fillSaved(want); if(/^g/.test(want||'')) libWant=want; }
+  { let want; try{ want=JSON.parse(localStorage.getItem(STORE)).savedPick; }catch(e){} readSaved(); fillSaved(want); if(/^(g|set:|lib-)/.test(want||'')||(want==='order'&&!saved.length)) libWant=want; }
   refresh(); if(mode()==='saved') loadLibrary();
 })();
 </script>
